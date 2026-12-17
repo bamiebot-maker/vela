@@ -19,16 +19,42 @@ const sorobanServer = new rpc.Server(RPC_URL);
 const recordLedgerSchema = z.object({
   dealId: z.number().int().positive(),
   action: z.enum(['create_deal', 'fund_deal', 'release_milestone', 'raise_dispute', 'resolve_dispute']),
-  label: z.string().min(3).max(180),
-  amountXlm: z.number().nonnegative(),
+  label: z
+    .string()
+    .trim()
+    .min(3)
+    .max(180)
+    .refine((v) => !/[<>]/.test(v), 'HTML/script characters are not allowed in label'),
+  amountXlm: z.number().nonnegative().max(100_000_000),
   txHash: z.string().regex(/^[a-fA-F0-9]{64}$/, 'txHash must be a valid 64-char Stellar transaction hash'),
   splitsCount: z.number().int().positive().max(8).optional(),
 });
 
+// Simple sliding-window IP rate limiter for write routes (anti-DoS / DB flood guard)
+const writeBuckets = new Map<string, { count: number; resetAt: number }>();
+function checkRateLimit(ip: string, limit = 30, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const cur = writeBuckets.get(ip);
+  if (!cur || now > cur.resetAt) {
+    writeBuckets.set(ip, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (cur.count >= limit) return false;
+  cur.count += 1;
+  return true;
+}
+
 export function createVelaApp() {
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
   app.use(cors());
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/health', async (_req, res) => {
     await velaStore.ensureLoaded();
@@ -73,6 +99,12 @@ export function createVelaApp() {
 
   // Strictly verifies the txHash against live Stellar Soroban RPC before persisting!
   app.post('/api/ledger', async (req, res) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkRateLimit(ip)) {
+      res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
+      return;
+    }
+
     const parsed = recordLedgerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid transaction record payload', issues: parsed.error.issues });
@@ -80,12 +112,35 @@ export function createVelaApp() {
     }
 
     const { txHash, dealId, action, label, amountXlm, splitsCount } = parsed.data;
+    const normalizedHash = txHash.toLowerCase();
+
+    await velaStore.ensureLoaded(true);
+    const existing = velaStore.ledger.find((e) => e.txHash.toLowerCase() === normalizedHash);
+    if (existing) {
+      if (existing.amountXlm !== amountXlm || existing.action !== action) {
+        res.status(409).json({
+          error: 'Transaction hash is already recorded with different verified parameters (tamper blocked).',
+        });
+        return;
+      }
+      res.status(200).json({ entry: existing, entries: velaStore.ledger, alreadyRecorded: true });
+      return;
+    }
+
     let ledgerSequence: number | undefined;
     try {
-      const txInfo = await sorobanServer.getTransaction(txHash);
+      const txInfo = await sorobanServer.getTransaction(normalizedHash);
       if (txInfo.status !== 'SUCCESS') {
         res.status(400).json({
-          error: `Transaction ${txHash.slice(0, 10)}… is not confirmed as SUCCESS on Stellar ${NETWORK} RPC (status: ${txInfo.status}).`,
+          error: `Transaction ${normalizedHash.slice(0, 10)}… is not confirmed as SUCCESS on Stellar ${NETWORK} RPC (status: ${txInfo.status}).`,
+        });
+        return;
+      }
+      // Verify the transaction actually interacted with Soroban host functions (not a spoofed unrelated memo/payment)
+      const hasSorobanMeta = Boolean(txInfo.resultMetaXdr || txInfo.returnValue);
+      if (!hasSorobanMeta) {
+        res.status(403).json({
+          error: 'Transaction is not a valid Soroban smart contract invocation.',
         });
         return;
       }
@@ -98,12 +153,12 @@ export function createVelaApp() {
     }
 
     const entry: VerifiedLedgerEntry = {
-      id: `tx-${txHash.slice(0, 10)}`,
+      id: `tx-${normalizedHash.slice(0, 10)}`,
       dealId,
       action,
       label,
       amountXlm,
-      txHash,
+      txHash: normalizedHash,
       network: NETWORK,
       verifiedOnChain: true,
       ledgerSequence,

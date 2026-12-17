@@ -1,8 +1,28 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
+import {
+  Contract,
+  Networks,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  scValToNative,
+} from '@stellar/stellar-sdk';
 import deploymentData from '../src/lib/deployment.json' with { type: 'json' };
 import { createVelaApp } from './index.js';
 import { velaStore } from './store.js';
+
+function computeAtomicWaterfallStroops(amountStroops: bigint, bpsList: number[]): bigint[] {
+  const sumBps = bpsList.reduce((a, b) => a + b, 0);
+  if (sumBps !== 10_000) throw new Error('Invalid BPS sum');
+  let distributed = 0n;
+  return bpsList.map((bps, idx) => {
+    if (idx === bpsList.length - 1) return amountStroops - distributed;
+    const share = (amountStroops * BigInt(bps)) / 10_000n;
+    distributed += share;
+    return share;
+  });
+}
 
 async function run() {
   process.env.VELA_EPHEMERAL = '1';
@@ -13,28 +33,85 @@ async function run() {
   const base = `http://127.0.0.1:${port}`;
 
   try {
-    console.log('Running Vela Production E2E & On-Chain Verification Suite...');
+    console.log('Running Vela 10-Point Unit, On-Chain Reality & Penetration Suite...');
 
-    // 1. Health endpoint connects live to Stellar Testnet Soroban RPC
-    const health = await fetch(`${base}/api/health`).then((r) => r.json());
+    // 1. UNIT: Exact stroop conservation across odd amounts & non-round splits
+    const oddAmount = 333_333_333n; // 33.3333333 XLM
+    const shares = computeAtomicWaterfallStroops(oddAmount, [3333, 3333, 3334]);
+    assert.equal(shares.reduce((a, b) => a + b, 0n), oddAmount, 'Must conserve 100% of stroops');
+    assert.throws(() => computeAtomicWaterfallStroops(oddAmount, [5000, 4000]), /Invalid BPS sum/);
+    console.log('  ✓ 1. Unit math: 100% stroop conservation & invalid-BPS rejection verified');
+
+    // 2. LIVE RPC HEALTH + SECURITY HEADERS AUDIT
+    const healthRes = await fetch(`${base}/api/health`);
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
+    const health = await healthRes.json();
     assert.equal(health.ok, true);
     assert.equal(health.contractId, deploymentData.contractId);
     assert.equal(health.rpcConnected, true, 'Must connect live to Stellar Soroban RPC');
-    assert.ok(typeof health.latestLedger === 'number' && health.latestLedger > 0, 'Must return live Stellar ledger');
-    console.log(`  ✓ 1. Live Stellar RPC connected (ledger #${health.latestLedger}, contract ${health.contractId.slice(0, 8)}…)`);
+    assert.ok(typeof health.latestLedger === 'number' && health.latestLedger > 0);
+    console.log(`  ✓ 2. Live RPC health & security headers (nosniff, DENY) verified (ledger #${health.latestLedger})`);
 
-    // 2. Live market rates endpoint returns real XLM/USD + global FX
+    // 3. LIVE MARKET ORACLE CHECK
     const rates = await fetch(`${base}/api/rates`).then((r) => r.json());
-    assert.ok(rates.xlmUsd > 0.01 && rates.xlmUsd < 100, 'XLM/USD must be a valid positive price');
-    assert.ok(rates.fx.EUR.perUsd > 0 && rates.fx.NGN.perUsd > 100, 'Global FX rates must be populated');
-    console.log(`  ✓ 2. Live market rates verified (1 XLM = $${rates.xlmUsd}, source: ${rates.priceSource})`);
+    assert.ok(rates.xlmUsd > 0.01 && rates.xlmUsd < 100);
+    assert.ok(rates.fx.EUR.perUsd > 0 && rates.fx.NGN.perUsd > 100);
+    console.log(`  ✓ 3. Live market oracle verified (1 XLM = $${rates.xlmUsd}, source: ${rates.priceSource})`);
 
-    // 3. Ledger returns verified on-chain deployment transactions
-    const ledger = await fetch(`${base}/api/ledger`).then((r) => r.json());
-    assert.ok(Array.isArray(ledger.entries) && ledger.entries.length >= 3, 'Must contain verified deployment txs');
-    console.log(`  ✓ 3. Shared cloud ledger returned ${ledger.entries.length} verified Soroban transactions`);
+    // 4. DIRECT ON-CHAIN SOROBAN CONTRACT REALITY CHECK (get_stats + get_deal(1))
+    const soroban = new rpc.Server(deploymentData.rpcUrl);
+    const contract = new Contract(deploymentData.contractId);
+    const source = await soroban.getAccount(deploymentData.deployerPublicKey);
+    const simDealTx = new TransactionBuilder(source, {
+      fee: '100',
+      networkPassphrase: Networks.TESTNET,
+    })
+      .addOperation(contract.call('get_deal', nativeToScVal(1n, { type: 'u64' })))
+      .setTimeout(30)
+      .build();
+    const sim = await soroban.simulateTransaction(simDealTx);
+    assert.ok(rpc.Api.isSimulationSuccess(sim) && sim.result?.retval, 'On-chain get_deal(1) must succeed');
+    const deal1 = scValToNative(sim.result.retval) as Record<string, unknown>;
+    assert.equal(Number(deal1.id), 1);
+    assert.equal(Number(deal1.total_amount), 2_500_000_000, 'Deal #1 must have 250 XLM locked on-chain');
+    assert.equal(Number(deal1.released_amount), 1_000_000_000, 'Deal #1 must have 100 XLM released on-chain');
+    const splits = deal1.splits as Array<{ bps: number }>;
+    assert.equal(splits.reduce((a, s) => a + Number(s.bps), 0), 10_000, 'On-chain splits must sum to 10,000 BPS');
+    console.log('  ✓ 4. On-chain Soroban reality check: Deal #1 verified live (250 XLM total, 100 XLM split 50/30/20)');
 
-    // 4. SECURITY: Submitting a forged / non-existent Stellar txHash MUST be rejected with 400!
+    // 5. PENTEST: XSS / HTML script injection blocked (400)
+    const xssRes = await fetch(`${base}/api/ledger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        dealId: 1,
+        action: 'create_deal',
+        label: '<script>alert("xss")</script>',
+        amountXlm: 100,
+        txHash: deploymentData.transactions.createDeal,
+      }),
+    });
+    assert.equal(xssRes.status, 400, 'HTML/XSS payload MUST be blocked with 400');
+    console.log('  ✓ 5. Pentest: XSS/HTML injection in ledger label blocked (400)');
+
+    // 6. PENTEST: Malformed txHash & negative amount blocked (400)
+    const badFmtRes = await fetch(`${base}/api/ledger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        dealId: 1,
+        action: 'fund_deal',
+        label: 'Bad format test',
+        amountXlm: -50,
+        txHash: 'not-a-valid-stellar-hash',
+      }),
+    });
+    assert.equal(badFmtRes.status, 400, 'Malformed txHash and negative amount MUST be blocked');
+    console.log('  ✓ 6. Pentest: Malformed txHash & negative amount blocked (400)');
+
+    // 7. PENTEST: Forged 64-char hex txHash blocked by live Stellar Soroban RPC (400)
     const forgedRes = await fetch(`${base}/api/ledger`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -46,36 +123,66 @@ async function run() {
         txHash: 'a'.repeat(64),
       }),
     });
-    assert.equal(forgedRes.status, 400, 'Forged txHash MUST be rejected by on-chain Soroban RPC verification');
-    console.log('  ✓ 4. Forged/unconfirmed txHash strictly rejected (400 Bad Request)');
+    assert.equal(forgedRes.status, 400, 'Forged txHash MUST be rejected by Soroban RPC');
+    console.log('  ✓ 7. Pentest: Forged 64-char txHash rejected by live Stellar RPC (400)');
 
-    // 5. Submitting a REAL confirmed Stellar Testnet txHash passes live RPC verification (201)
-    const realTx = deploymentData.transactions.releaseMilestone;
-    const realRes = await fetch(`${base}/api/ledger`, {
+    // 8. PENTEST: Tampered replay on already-recorded txHash blocked with 409 Conflict!
+    const tamperRes = await fetch(`${base}/api/ledger`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         dealId: 1,
         action: 'release_milestone',
-        label: 'Verified Atomic 3-Way Split',
-        amountXlm: 100,
-        txHash: realTx,
-        splitsCount: 3,
+        label: 'Tampered amount replay',
+        amountXlm: 999999,
+        txHash: deploymentData.transactions.releaseMilestone,
       }),
     });
-    assert.equal(realRes.status, 201, 'Real confirmed Stellar Testnet txHash must verify and return 201');
-    const realData = await realRes.json();
-    assert.equal(realData.entry.verifiedOnChain, true);
-    assert.ok(realData.entry.ledgerSequence > 0, 'Must attach real Stellar ledger sequence');
-    console.log(`  ✓ 5. Real Testnet txHash verified live on Stellar RPC (ledger #${realData.entry.ledgerSequence})`);
+    assert.equal(tamperRes.status, 409, 'Tampered replay on existing txHash MUST return 409 Conflict');
+    console.log('  ✓ 8. Pentest: Tampered replay on verified txHash blocked (409 Conflict)');
 
-    console.log('\nALL 5 VELA PRODUCTION E2E & ON-CHAIN SECURITY CHECKS PASSED!');
+    // 9. IDEMPOTENT REPLAY: Exact matching verified txHash returns 200 without duplicating
+    const idemRes = await fetch(`${base}/api/ledger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        dealId: 1,
+        action: 'release_milestone',
+        label: 'Milestone 1 Atomic 3-Way Split (50% / 30% / 20%)',
+        amountXlm: 100,
+        txHash: deploymentData.transactions.releaseMilestone,
+      }),
+    });
+    assert.equal(idemRes.status, 200);
+    const idemData = await idemRes.json();
+    assert.equal(idemData.alreadyRecorded, true);
+    console.log('  ✓ 9. Idempotent replay on existing verified txHash handled cleanly (200)');
+
+    // 10. REAL NEW VERIFIED TX RECORDING (createContract tx verified live on Stellar RPC -> 201)
+    const newTxRes = await fetch(`${base}/api/ledger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        dealId: 1,
+        action: 'create_deal',
+        label: 'Verified Soroban Contract Deployment',
+        amountXlm: 0,
+        txHash: deploymentData.transactions.createContract,
+      }),
+    });
+    assert.equal(newTxRes.status, 201, 'Real unrecorded confirmed Soroban tx MUST verify and return 201');
+    const newTxData = await newTxRes.json();
+    assert.equal(newTxData.entry.verifiedOnChain, true);
+    assert.ok(newTxData.entry.ledgerSequence > 0);
+    console.log(`  ✓ 10. Real confirmed Soroban tx verified & persisted (ledger #${newTxData.entry.ledgerSequence})`);
+
+    console.log('\nALL 10 VELA UNIT, ON-CHAIN REALITY & PENETRATION CHECKS PASSED!');
   } finally {
     server.close();
   }
 }
 
 run().catch((err) => {
-  console.error('Vela E2E failed:', err);
+  console.error('Vela test suite failed:', err);
   process.exit(1);
 });

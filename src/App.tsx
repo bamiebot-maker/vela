@@ -454,9 +454,9 @@ export default function App() {
   const receiptDeal = activeReceipt ? deals.find((d) => d.id === activeReceipt.dealId) || null : null;
 
   return (
-    <div className="min-h-screen bg-[#F6F7FC] text-[#0F172A] flex">
-      {/* Left Sidebar (Matches vella Dribbble Reference) */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col justify-between border-r border-[#ECEEF6] bg-white px-4 py-6">
+    <div className="min-h-screen bg-[#F6F7FC] text-[#0F172A] flex overflow-x-clip">
+      {/* Left Sidebar (Locked sticky full-height — never shrinks or scrolls off screen!) */}
+      <aside className="hidden lg:flex sticky top-0 h-screen w-64 shrink-0 flex-col justify-between border-r border-[#ECEEF6] bg-white px-4 py-6 overflow-y-auto">
         <div className="space-y-7">
           <div className="px-2 flex items-center justify-between">
             <button type="button" onClick={() => setView('landing')} className="hover:opacity-90">
@@ -1104,7 +1104,7 @@ export default function App() {
                     </button>
                   </div>
                   {milestones.map((m, idx) => (
-                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                    <div key={idx} className="flex flex-col sm:grid sm:grid-cols-12 gap-2 sm:items-center">
                       <input
                         required
                         value={m.title}
@@ -1113,29 +1113,33 @@ export default function App() {
                           next[idx] = { ...m, title: e.target.value };
                           setMilestones(next);
                         }}
-                        className="col-span-7 rounded-xl border border-slate-200 bg-[#F8F9FE] px-3 py-2 text-xs font-semibold"
+                        className="w-full sm:col-span-7 rounded-xl border border-slate-200 bg-[#F8F9FE] px-3 py-2 text-xs font-semibold"
                       />
-                      <input
-                        required
-                        type="number"
-                        min="1"
-                        value={m.amountXlm}
-                        onChange={(e) => {
-                          const next = [...milestones];
-                          next[idx] = { ...m, amountXlm: e.target.value };
-                          setMilestones(next);
-                        }}
-                        className="col-span-4 rounded-xl border border-slate-200 bg-[#F8F9FE] px-3 py-2 font-mono text-xs font-bold text-right"
-                      />
-                      {milestones.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => setMilestones(milestones.filter((_, i) => i !== idx))}
-                          className="col-span-1 flex justify-center text-rose-500 hover:text-rose-700"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
+                      <div className="flex items-center gap-2 sm:col-span-5">
+                        <input
+                          required
+                          type="number"
+                          min="1"
+                          value={m.amountXlm}
+                          onChange={(e) => {
+                            const next = [...milestones];
+                            next[idx] = { ...m, amountXlm: e.target.value };
+                            setMilestones(next);
+                          }}
+                          className="w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3 py-2 font-mono text-xs font-bold text-right"
+                        />
+                        <span className="text-[11px] font-bold text-slate-400 shrink-0">XLM</span>
+                        {milestones.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setMilestones(milestones.filter((_, i) => i !== idx))}
+                            className="p-1.5 text-rose-500 hover:text-rose-700 shrink-0"
+                            aria-label="Remove milestone"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
