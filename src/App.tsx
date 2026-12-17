@@ -12,12 +12,16 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeftRight,
-  ArrowUpRight,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   GitBranch,
+  Globe,
   Home,
-  Layers,
+  KeyRound,
   ListChecks,
   Lock,
   LogOut,
@@ -28,10 +32,11 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  UserCheck,
+  Users,
   Wallet,
   Zap,
 } from 'lucide-react';
-import { Keypair } from '@stellar/stellar-sdk';
 import { VelaLogo } from './components/VelaLogo';
 import { LandingPage } from './components/LandingPage';
 import { ReceiptModal } from './components/ReceiptModal';
@@ -40,36 +45,40 @@ import {
   connectFreighterWallet,
   createDealOnChain,
   createFundedTestnetWallet,
-  deploymentData,
   explorerContractUrl,
   explorerTxUrl,
   fetchAllOnChainDeals,
   fetchCloudLedger,
+  fetchCloudProfiles,
   fetchHorizonXlmBalance,
   fetchLiveMarketRates,
   fundDealOnChain,
+  importTestnetSecretWallet,
+  isValidStellarPublicKey,
   loadSavedSession,
-  loadTxLog,
   persistVerifiedTx,
   raiseDisputeOnChain,
   releaseMilestoneOnChain,
   resolveDisputeOnChain,
+  saveCloudProfile,
   saveSession,
   shortKey,
   type DealModel,
   type SplitRecipientModel,
   type TxLogEntry,
+  type VelaUserProfile,
   type VelaWalletSession,
 } from './lib/stellar';
 
 type ViewMode = 'landing' | 'app';
-type TabId = 'dashboard' | 'deals' | 'create' | 'ledger';
+type TabId = 'dashboard' | 'deals' | 'create' | 'ledger' | 'profile';
 
 const TAB_PATHS: Record<TabId, string> = {
   dashboard: '/app',
   deals: '/app/deals',
   create: '/app/create',
   ledger: '/app/ledger',
+  profile: '/app/profile',
 };
 
 function readInitialRoute(): { view: ViewMode; tab: TabId } {
@@ -77,6 +86,7 @@ function readInitialRoute(): { view: ViewMode; tab: TabId } {
   if (p === '/app/deals') return { view: 'app', tab: 'deals' };
   if (p === '/app/create') return { view: 'app', tab: 'create' };
   if (p === '/app/ledger') return { view: 'app', tab: 'ledger' };
+  if (p === '/app/profile') return { view: 'app', tab: 'profile' };
   if (p === '/app') return { view: 'app', tab: 'dashboard' };
   return { view: 'landing', tab: 'dashboard' };
 }
@@ -88,6 +98,12 @@ const FALLBACK_FX: Record<string, { symbol: string; perUsd: number; label: strin
   NGN: { symbol: '₦', perUsd: 1580, label: 'Nigerian Naira' },
   KES: { symbol: 'KSh ', perUsd: 129, label: 'Kenyan Shilling' },
 };
+
+function dealParticipants(deal: DealModel): string[] {
+  return Array.from(
+    new Set([deal.client, deal.arbitrator, ...deal.splits.map((s) => s.recipient)].filter(Boolean))
+  );
+}
 
 export default function App() {
   const initialRoute = useMemo(() => readInitialRoute(), []);
@@ -110,64 +126,116 @@ export default function App() {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
   const [session, setSession] = useState<VelaWalletSession | null>(() => loadSavedSession());
   const [deals, setDeals] = useState<DealModel[]>([]);
-  const [stats, setStats] = useState({ dealsCount: 1, totalVolumeXlm: 250, totalSplitsExecuted: 3 });
-  const [txLog, setTxLog] = useState<TxLogEntry[]>(() => loadTxLog());
+  const [stats, setStats] = useState({ dealsCount: 0, totalVolumeXlm: 0, totalSplitsExecuted: 0 });
+  const [txLog, setTxLog] = useState<TxLogEntry[]>([]);
+  const [profiles, setProfiles] = useState<VelaUserProfile[]>([]);
   const [loadingChain, setLoadingChain] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeReceipt, setActiveReceipt] = useState<TxLogEntry | null>(null);
-  const [xlmUsdRate, setXlmUsdRate] = useState(0.28);
+  const [xlmUsdRate, setXlmUsdRate] = useState(0.12);
   const [fxRates, setFxRates] = useState(FALLBACK_FX);
   const [priceSource, setPriceSource] = useState('loading');
 
-  // Quick Global FX widget (matches reference UI right card)
+  // Scope toggles: default STRICTLY to the connected user's own wallet!
+  const [dealsScope, setDealsScope] = useState<'mine' | 'all'>('mine');
+  const [ledgerScope, setLedgerScope] = useState<'mine' | 'all'>('mine');
+
+  // Wallet Import (S... secret key for seamless multi-wallet testing)
+  const [showImportForm, setShowImportForm] = useState(false);
+  const [importSecret, setImportSecret] = useState('');
+  const [revealSecret, setRevealSecret] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Profile Editor state
+  const [profileHandle, setProfileHandle] = useState('');
+  const [profileName, setProfileName] = useState('');
+  const [profileRole, setProfileRole] = useState<VelaUserProfile['role']>('Client');
+
+  // Quick Global FX widget
   const [fxAmountXlm, setFxAmountXlm] = useState('250');
   const [fxTarget, setFxTarget] = useState<'USD' | 'EUR' | 'GBP' | 'NGN' | 'KES'>('EUR');
 
-  // Create Deal Wizard state
-  const [dealTitle, setDealTitle] = useState('Global SaaS Product Sprint');
-  const [arbitratorAddr, setArbitratorAddr] = useState(
-    deploymentData.sampleAccounts?.arbitrator || ''
-  );
+  // Create Deal Wizard state (zero fake/random prefilled recipient addresses!)
+  const [dealTitle, setDealTitle] = useState('Cross-Border Product Delivery Sprint');
+  const [arbitratorAddr, setArbitratorAddr] = useState('');
   const [milestones, setMilestones] = useState([
-    { title: 'Milestone 1: Design & Architecture', amountXlm: '100' },
-    { title: 'Milestone 2: Final Delivery', amountXlm: '150' },
+    { title: 'Milestone 1: Architecture & Design', amountXlm: '100' },
+    { title: 'Milestone 2: Production Delivery', amountXlm: '150' },
   ]);
   const [splits, setSplits] = useState<SplitRecipientModel[]>([
-    {
-      label: 'Lead Engineer',
-      recipient: deploymentData.sampleAccounts?.lead || Keypair.random().publicKey(),
-      bps: 5000,
-    },
-    {
-      label: 'UI/UX Designer',
-      recipient: deploymentData.sampleAccounts?.designer || Keypair.random().publicKey(),
-      bps: 3000,
-    },
-    {
-      label: 'Tax & Reserve Vault',
-      recipient: deploymentData.sampleAccounts?.reserve || Keypair.random().publicKey(),
-      bps: 2000,
-    },
+    { label: 'Lead Contractor', recipient: '', bps: 6000 },
+    { label: 'Design / Ops Partner', recipient: '', bps: 4000 },
   ]);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 4500);
+    setTimeout(() => setToast(null), 5000);
   };
 
-  const refreshChain = useCallback(async () => {
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(label);
+      showToast(`Copied ${label} to clipboard`);
+      setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      showToast('Copy failed — please copy manually');
+    }
+  };
+
+  const myProfile = useMemo(
+    () => (session ? profiles.find((p) => p.publicKey === session.publicKey) || null : null),
+    [profiles, session]
+  );
+
+  // Sync profile editor inputs when switching wallets or loading profiles
+  useEffect(() => {
+    if (myProfile) {
+      setProfileHandle(myProfile.handle);
+      setProfileName(myProfile.displayName);
+      setProfileRole(myProfile.role);
+    } else {
+      setProfileHandle('');
+      setProfileName('');
+      setProfileRole('Client');
+    }
+  }, [myProfile, session?.publicKey]);
+
+  const profileByKey = useMemo(() => {
+    const map = new Map<string, VelaUserProfile>();
+    for (const p of profiles) map.set(p.publicKey, p);
+    return map;
+  }, [profiles]);
+
+  const formatAddressLabel = useCallback(
+    (addr: string) => {
+      const p = profileByKey.get(addr);
+      return p ? `@${p.handle} (${shortKey(addr, 5, 4)})` : shortKey(addr, 6, 5);
+    },
+    [profileByKey]
+  );
+
+  const refreshChain = useCallback(async (overrideSession?: VelaWalletSession | null) => {
+    const activeSession = overrideSession !== undefined ? overrideSession : session;
     setLoadingChain(true);
     try {
-      const data = await fetchAllOnChainDeals();
+      const [data, ledgerEntries, cloudProfiles] = await Promise.all([
+        fetchAllOnChainDeals(),
+        fetchCloudLedger(),
+        fetchCloudProfiles(),
+      ]);
       setStats(data.stats);
       setDeals(data.deals);
-      if (session) {
-        const bal = await fetchHorizonXlmBalance(session.publicKey);
-        const updated = { ...session, balanceXlm: bal };
+      setTxLog(ledgerEntries);
+      setProfiles(cloudProfiles);
+      if (activeSession) {
+        const bal = await fetchHorizonXlmBalance(activeSession.publicKey);
+        const updated = { ...activeSession, balanceXlm: bal };
         setSession(updated);
         saveSession(updated);
       }
@@ -188,6 +256,9 @@ export default function App() {
     fetchCloudLedger()
       .then((entries) => setTxLog(entries))
       .catch(() => {});
+    fetchCloudProfiles()
+      .then((list) => setProfiles(list))
+      .catch(() => {});
     fetchLiveMarketRates()
       .then((r) => {
         setXlmUsdRate(r.xlmUsd);
@@ -197,14 +268,52 @@ export default function App() {
       .catch(() => setPriceSource('cached_fallback'));
   }, []);
 
+  // Refresh live Horizon balance when session first mounts
+  useEffect(() => {
+    if (!session?.publicKey) return;
+    fetchHorizonXlmBalance(session.publicKey)
+      .then((bal) => {
+        setSession((prev) => {
+          if (!prev || prev.publicKey !== session.publicKey) return prev;
+          const next = { ...prev, balanceXlm: bal };
+          saveSession(next);
+          return next;
+        });
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.publicKey]);
+
   const handleInstantWallet = async () => {
     setBusyAction('wallet');
     try {
       const s = await createFundedTestnetWallet();
       setSession(s);
-      showToast(`Funded live Stellar Testnet wallet (${s.balanceXlm.toLocaleString()} XLM) via Friendbot!`);
+      setDealsScope('mine');
+      setLedgerScope('mine');
+      showToast(`New Stellar Testnet wallet funded with ${s.balanceXlm.toLocaleString()} XLM via Friendbot!`);
+      await refreshChain(s);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create Testnet wallet');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleImportWallet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyAction('import');
+    try {
+      const s = await importTestnetSecretWallet(importSecret);
+      setSession(s);
+      setImportSecret('');
+      setShowImportForm(false);
+      setDealsScope('mine');
+      setLedgerScope('mine');
+      showToast(`Signed into wallet ${shortKey(s.publicKey, 6, 5)} (${s.balanceXlm.toLocaleString()} XLM)`);
+      await refreshChain(s);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to import Stellar secret key');
     } finally {
       setBusyAction(null);
     }
@@ -215,7 +324,10 @@ export default function App() {
     try {
       const s = await connectFreighterWallet();
       setSession(s);
+      setDealsScope('mine');
+      setLedgerScope('mine');
       showToast(`Connected Freighter wallet ${shortKey(s.publicKey)}`);
+      await refreshChain(s);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Freighter connection failed');
     } finally {
@@ -226,7 +338,28 @@ export default function App() {
   const handleDisconnect = () => {
     saveSession(null);
     setSession(null);
+    setRevealSecret(false);
     showToast('Disconnected wallet');
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session) return;
+    setBusyAction('save_profile');
+    try {
+      const res = await saveCloudProfile({
+        publicKey: session.publicKey,
+        handle: profileHandle.trim(),
+        displayName: profileName.trim(),
+        role: profileRole,
+      });
+      setProfiles(res.profiles);
+      showToast(`Profile @${res.profile.handle} saved to Vela Cloud Directory!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save profile');
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const totalBps = useMemo(() => splits.reduce((acc, s) => acc + Number(s.bps || 0), 0), [splits]);
@@ -235,27 +368,114 @@ export default function App() {
     [milestones]
   );
 
+  // =========================================================================
+  // STRICT PER-WALLET SCOPING — Zero leakage from other wallets!
+  // =========================================================================
+  const myDeals = useMemo(() => {
+    if (!session) return [];
+    const me = session.publicKey;
+    return deals.filter(
+      (d) =>
+        d.client === me ||
+        d.arbitrator === me ||
+        d.splits.some((s) => s.recipient === me)
+    );
+  }, [deals, session]);
+
+  const myDealIds = useMemo(() => new Set(myDeals.map((d) => d.id)), [myDeals]);
+
+  const myTxLog = useMemo(() => {
+    if (!session) return [];
+    const me = session.publicKey;
+    return txLog.filter(
+      (tx) =>
+        tx.actor === me ||
+        (Array.isArray(tx.participants) && tx.participants.includes(me)) ||
+        myDealIds.has(tx.dealId)
+    );
+  }, [txLog, session, myDealIds]);
+
+  const myLockedXlm = useMemo(
+    () =>
+      myDeals
+        .filter((d) => d.status === 'Funded' || d.status === 'Disputed')
+        .reduce((acc, d) => acc + Math.max(0, d.totalAmountXlm - d.releasedAmountXlm), 0),
+    [myDeals]
+  );
+
+  const myReleasedXlm = useMemo(
+    () => myDeals.reduce((acc, d) => acc + d.releasedAmountXlm, 0),
+    [myDeals]
+  );
+
+  const visibleDeals = useMemo(() => {
+    const base = dealsScope === 'mine' ? myDeals : deals;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (d) =>
+        d.title.toLowerCase().includes(q) ||
+        String(d.id).includes(q) ||
+        d.status.toLowerCase().includes(q)
+    );
+  }, [dealsScope, myDeals, deals, searchQuery]);
+
+  const visibleTxLog = useMemo(
+    () => (ledgerScope === 'mine' ? myTxLog : txLog),
+    [ledgerScope, myTxLog, txLog]
+  );
+
+  // 100% REAL chart computed strictly from THIS connected wallet's verified on-chain Soroban transactions
+  const myChartSeries = useMemo(() => {
+    const ordered = [...myTxLog].reverse();
+    if (ordered.length === 0) return [];
+    let running = 0;
+    return ordered.map((entry, idx) => {
+      if (entry.action === 'fund_deal' || entry.action === 'release_milestone') {
+        running += entry.amountXlm;
+      }
+      return {
+        date: `Tx #${idx + 1}`,
+        volume: Number(running.toFixed(2)),
+      };
+    });
+  }, [myTxLog]);
+
   const handleCreateDeal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!session) {
-      showToast('Connect a Testnet wallet first (1-click Friendbot or Freighter).');
+      showToast('Connect a Stellar wallet first.');
       return;
     }
     if (totalBps !== 10000) {
       showToast(`Waterfall splits must total exactly 100% (currently ${(totalBps / 100).toFixed(1)}%).`);
       return;
     }
+    for (const s of splits) {
+      if (!isValidStellarPublicKey(s.recipient)) {
+        showToast(`Invalid Stellar address for "${s.label}". Select a registered @handle or paste a valid G... address.`);
+        return;
+      }
+    }
+    const arb = arbitratorAddr.trim() || session.publicKey;
+    if (!isValidStellarPublicKey(arb)) {
+      showToast('Invalid Arbitrator Stellar address (must start with G...).');
+      return;
+    }
     setBusyAction('create_deal');
     try {
       const res = await createDealOnChain(session, {
         title: dealTitle.trim(),
-        arbitrator: arbitratorAddr.trim() || session.publicKey,
+        arbitrator: arb,
         splits,
         milestones: milestones.map((m) => ({
           title: m.title.trim(),
           amountXlm: Number(m.amountXlm),
         })),
       });
+      const participants = Array.from(
+        new Set([session.publicKey, arb, ...splits.map((s) => s.recipient)])
+      );
       const nextLog = await persistVerifiedTx({
         id: `tx-${Date.now()}`,
         dealId: res.dealId,
@@ -264,10 +484,13 @@ export default function App() {
         amountXlm: totalDealXlm,
         txHash: res.txHash,
         timestamp: new Date().toISOString(),
+        actor: session.publicKey,
+        participants,
       });
       setTxLog(nextLog);
       showToast(`Deal #${res.dealId} created on Stellar Testnet! Now click "Fund Escrow" to lock XLM.`);
-      await refreshChain();
+      await refreshChain(session);
+      setDealsScope('mine');
       setTab('deals');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create deal on-chain');
@@ -277,10 +500,7 @@ export default function App() {
   };
 
   const handleFundDeal = async (deal: DealModel) => {
-    if (!session) {
-      showToast('Connect your Testnet wallet first.');
-      return;
-    }
+    if (!session) return;
     setBusyAction(`fund-${deal.id}`);
     try {
       const hash = await fundDealOnChain(session, deal.id);
@@ -292,10 +512,12 @@ export default function App() {
         amountXlm: deal.totalAmountXlm,
         txHash: hash,
         timestamp: new Date().toISOString(),
+        actor: session.publicKey,
+        participants: dealParticipants(deal),
       });
       setTxLog(nextLog);
       showToast(`Locked ${deal.totalAmountXlm} XLM on-chain into Vela Escrow #${deal.id}!`);
-      await refreshChain();
+      await refreshChain(session);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Funding failed (only the deal client can fund)');
     } finally {
@@ -304,10 +526,7 @@ export default function App() {
   };
 
   const handleReleaseMilestone = async (deal: DealModel, idx: number) => {
-    if (!session) {
-      showToast('Connect your Testnet wallet first.');
-      return;
-    }
+    if (!session) return;
     const ms = deal.milestones[idx];
     setBusyAction(`rel-${deal.id}-${idx}`);
     try {
@@ -321,11 +540,13 @@ export default function App() {
         txHash: hash,
         timestamp: new Date().toISOString(),
         splitsCount: deal.splits.length,
+        actor: session.publicKey,
+        participants: dealParticipants(deal),
       };
       setTxLog(await persistVerifiedTx(entry));
       setActiveReceipt(entry);
       showToast(`Atomically split ${ms.amountXlm} XLM across ${deal.splits.length} recipients in 5 seconds!`);
-      await refreshChain();
+      await refreshChain(session);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Release failed (only the deal client can approve)');
     } finally {
@@ -347,10 +568,12 @@ export default function App() {
           amountXlm: deal.totalAmountXlm - deal.releasedAmountXlm,
           txHash: hash,
           timestamp: new Date().toISOString(),
+          actor: session.publicKey,
+          participants: dealParticipants(deal),
         })
       );
       showToast(`Deal #${deal.id} frozen on-chain for arbitrator review.`);
-      await refreshChain();
+      await refreshChain(session);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Dispute call failed');
     } finally {
@@ -374,6 +597,8 @@ export default function App() {
           amountXlm: deal.totalAmountXlm - deal.releasedAmountXlm,
           txHash: hash,
           timestamp: new Date().toISOString(),
+          actor: session.publicKey,
+          participants: dealParticipants(deal),
         })
       );
       showToast(
@@ -381,55 +606,13 @@ export default function App() {
           ? `Arbitrator refunded remaining balance on Deal #${deal.id}!`
           : `Arbitrator split remaining balance across the waterfall on Deal #${deal.id}!`
       );
-      await refreshChain();
+      await refreshChain(session);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Arbitrator resolution failed (only arbitrator can resolve)');
     } finally {
       setBusyAction(null);
     }
   };
-
-  const filteredDeals = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return deals;
-    return deals.filter(
-      (d) =>
-        d.title.toLowerCase().includes(q) ||
-        String(d.id).includes(q) ||
-        d.status.toLowerCase().includes(q)
-    );
-  }, [deals, searchQuery]);
-
-  const totalLockedXlm = useMemo(
-    () =>
-      deals
-        .filter((d) => d.status === 'Funded' || d.status === 'Disputed')
-        .reduce((acc, d) => acc + Math.max(0, d.totalAmountXlm - d.releasedAmountXlm), 0),
-    [deals]
-  );
-
-  const totalReleasedXlm = useMemo(
-    () => deals.reduce((acc, d) => acc + d.releasedAmountXlm, 0),
-    [deals]
-  );
-
-  // 100% REAL chart computed directly from verified on-chain Soroban transactions (zero mock data!)
-  const realChartSeries = useMemo(() => {
-    const ordered = [...txLog].reverse();
-    if (ordered.length === 0) {
-      return [{ date: 'Genesis', volume: 0 }];
-    }
-    let running = 0;
-    return ordered.map((entry, idx) => {
-      if (entry.action === 'fund_deal' || entry.action === 'release_milestone') {
-        running += entry.amountXlm;
-      }
-      return {
-        date: `Tx #${idx + 1}`,
-        volume: Number(running.toFixed(2)),
-      };
-    });
-  }, [txLog]);
 
   const fxConverted = useMemo(() => {
     const amt = Number(fxAmountXlm || 0);
@@ -444,11 +627,12 @@ export default function App() {
     return <LandingPage onLaunchApp={() => setView('app')} stats={stats} />;
   }
 
-  const navItems: Array<{ id: TabId; label: string; icon: typeof Home }> = [
-    { id: 'dashboard', label: 'Dashboard', icon: Home },
-    { id: 'deals', label: 'Deals & Escrow', icon: Lock },
-    { id: 'create', label: 'Create Split', icon: Plus },
-    { id: 'ledger', label: 'Waterfall Ledger', icon: ListChecks },
+  const navItems: Array<{ id: TabId; label: string; short: string; icon: typeof Home }> = [
+    { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: Home },
+    { id: 'deals', label: 'Deals & Escrow', short: 'Deals', icon: Lock },
+    { id: 'create', label: 'Create Split', short: 'Create', icon: Plus },
+    { id: 'ledger', label: 'Waterfall Ledger', short: 'Ledger', icon: ListChecks },
+    { id: 'profile', label: 'Profile & Wallet', short: 'Profile', icon: UserCheck },
   ];
 
   const receiptDeal = activeReceipt ? deals.find((d) => d.id === activeReceipt.dealId) || null : null;
@@ -490,7 +674,7 @@ export default function App() {
           </nav>
         </div>
 
-        {/* Bottom Periwinkle Soroban Card (Matches Reference Sidebar Card) */}
+        {/* Bottom Periwinkle Soroban Card */}
         <div className="rounded-2xl vela-gradient p-4 text-white shadow-lg shadow-indigo-500/20 space-y-3">
           <div>
             <div className="text-sm font-extrabold">vela Soroban</div>
@@ -521,52 +705,79 @@ export default function App() {
               <div className="lg:hidden">
                 <VelaLogo size="sm" />
               </div>
-              <div className="hidden sm:block">
-                <h1 className="text-lg font-extrabold text-slate-900 leading-tight">
-                  Welcome back{session ? `, ${shortKey(session.publicKey, 4, 4)}` : ''}
+              <div className="hidden sm:block min-w-0">
+                <h1 className="text-lg font-extrabold text-slate-900 leading-tight truncate">
+                  {session
+                    ? myProfile
+                      ? `Welcome back, @${myProfile.handle}`
+                      : `Welcome back, ${shortKey(session.publicKey, 4, 4)}`
+                    : 'Connect Wallet to Access Vela'}
                 </h1>
                 <p className="text-xs text-slate-400">
-                  Real-time Stellar Soroban escrow &amp; atomic waterfall treasury.
+                  {session
+                    ? 'Your private Stellar Soroban escrow & atomic waterfall account.'
+                    : 'Non-custodial Stellar Soroban escrow — zero balances until you connect.'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <div className="relative hidden md:block">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search deals…"
-                  className="w-52 rounded-xl border border-[#ECEEF6] bg-[#F6F7FC] pl-9 pr-3 py-2 text-xs text-slate-700 focus:border-[#5B67F1] focus:outline-none"
-                />
-              </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {session && (
+                <>
+                  <div className="relative hidden md:block">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search my deals…"
+                      className="w-48 rounded-xl border border-[#ECEEF6] bg-[#F6F7FC] pl-9 pr-3 py-2 text-xs text-slate-700 focus:border-[#5B67F1] focus:outline-none"
+                    />
+                  </div>
 
-              <button
-                type="button"
-                onClick={refreshChain}
-                disabled={loadingChain}
-                className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-500 hover:text-[#5B67F1] transition"
-                title="Refresh Stellar Testnet state"
-              >
-                <RefreshCw className={`h-4 w-4 ${loadingChain ? 'animate-spin' : ''}`} />
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => refreshChain()}
+                    disabled={loadingChain}
+                    className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-500 hover:text-[#5B67F1] transition"
+                    title="Refresh live Stellar Testnet state"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${loadingChain ? 'animate-spin' : ''}`} />
+                  </button>
+                </>
+              )}
 
               {session ? (
                 <div className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-[#EEF0FF] px-3 py-1.5">
-                  <div className="text-right">
+                  <button
+                    type="button"
+                    onClick={() => setTab('profile')}
+                    className="text-right hover:opacity-80 transition"
+                    title="Open Profile & Wallet Settings"
+                  >
                     <div className="font-mono text-[11px] font-bold text-[#4F46E5]">
                       {session.balanceXlm.toLocaleString()} XLM
                     </div>
-                    <div className="font-mono text-[10px] text-slate-500">
-                      {shortKey(session.publicKey, 5, 4)}
+                    <div className="font-mono text-[10px] text-slate-600">
+                      {myProfile ? `@${myProfile.handle}` : shortKey(session.publicKey, 5, 4)}
                     </div>
-                  </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyText(session.publicKey, 'Wallet Address')}
+                    className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#4F46E5] transition"
+                    title="Copy Stellar Public Key"
+                  >
+                    {copiedKey === 'Wallet Address' ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={handleDisconnect}
                     className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-rose-600 transition"
-                    title="Disconnect wallet"
+                    title="Disconnect / Switch Wallet"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                   </button>
@@ -598,712 +809,1212 @@ export default function App() {
 
         {/* Main Workspace Body */}
         <main className="mx-auto w-full max-w-7xl px-4 sm:px-7 py-6 space-y-6">
-          {/* ==================== DASHBOARD (Matches vella Screenshot!) ==================== */}
-          {tab === 'dashboard' && (
-            <>
-              {/* 4 KPI Cards */}
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="vela-card rounded-2xl p-5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-                    <span>Total Locked in Escrow</span>
-                    <Lock className="h-4 w-4 text-[#5B67F1]" />
-                  </div>
-                  <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
-                    {totalLockedXlm.toLocaleString()} XLM
-                  </div>
-                  <div className="mt-1 text-[11px] font-semibold text-emerald-600">
-                    ≈ ${(totalLockedXlm * xlmUsdRate).toFixed(2)} USD secured on-chain
-                  </div>
+          {/* ==================== STRICT WALLET GATE (NO PHANTOM BALANCES!) ==================== */}
+          {!session ? (
+            <div className="mx-auto max-w-xl py-8 sm:py-14">
+              <div className="vela-card rounded-3xl p-6 sm:p-9 text-center space-y-6">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl vela-gradient text-white shadow-lg shadow-indigo-500/25">
+                  <Wallet className="h-7 w-7" />
                 </div>
 
-                <div className="vela-card rounded-2xl p-5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-                    <span>Released &amp; Split</span>
-                    <ArrowDownLeft className="h-4 w-4 text-emerald-500" />
-                  </div>
-                  <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
-                    {totalReleasedXlm.toLocaleString()} XLM
-                  </div>
-                  <div className="mt-1 text-[11px] font-semibold text-emerald-600">
-                    {stats.totalSplitsExecuted} atomic payouts settled
-                  </div>
+                <div className="space-y-2">
+                  <h2 className="text-2xl font-extrabold text-slate-900">Connect Your Stellar Wallet</h2>
+                  <p className="text-sm text-slate-500 max-w-md mx-auto">
+                    Vela is strictly non-custodial. Connect Freighter or create a real Stellar Testnet wallet to view
+                    your own on-chain balance, claim your <span className="font-bold text-[#4F46E5]">@handle</span>,
+                    and run atomic escrow splits with other wallets.
+                  </p>
                 </div>
 
-                <div className="vela-card rounded-2xl p-5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-                    <span>Total Escrow Volume</span>
-                    <ArrowUpRight className="h-4 w-4 text-indigo-500" />
-                  </div>
-                  <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
-                    {stats.totalVolumeXlm.toLocaleString()} XLM
-                  </div>
-                  <div className="mt-1 text-[11px] font-semibold text-slate-500">
-                    Across {stats.dealsCount} Soroban deal(s)
-                  </div>
-                </div>
-
-                <div className="vela-card rounded-2xl p-5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-                    <span>Settlement Finality</span>
-                    <Zap className="h-4 w-4 text-amber-500" />
-                  </div>
-                  <div className="mt-2 text-2xl font-extrabold text-slate-900">~5.0s</div>
-                  <div className="mt-1 text-[11px] font-semibold text-emerald-600">
-                    100% stroop-conserved splits
-                  </div>
-                </div>
-              </div>
-
-              {/* Middle Row: Treasury Overview Chart (7) + Global Exchange / Quick Split (5) */}
-              <div className="grid gap-5 lg:grid-cols-12">
-                <div className="vela-card rounded-2xl p-5 lg:col-span-7 min-w-0">
-                  <div className="flex items-center justify-between gap-2 mb-4">
-                    <div>
-                      <h2 className="text-sm font-extrabold text-slate-900">Treasury &amp; Escrow Overview</h2>
-                      <p className="text-[11px] text-slate-400">
-                        Cumulative Soroban waterfall volume on Stellar Testnet
-                      </p>
+                <div className="grid gap-3 sm:grid-cols-3 text-left">
+                  {[
+                    { title: 'Zero Fake Data', desc: 'Balances & deals are strictly scoped to your key.' },
+                    { title: '5s Atomic Splits', desc: 'Single Soroban tx pays up to 8 wallets at once.' },
+                    { title: 'Real P2P Accounts', desc: 'Send & receive across different wallets by @handle.' },
+                  ].map((f) => (
+                    <div key={f.title} className="rounded-2xl border border-slate-100 bg-[#F8F9FE] p-3.5">
+                      <div className="text-xs font-extrabold text-slate-900">{f.title}</div>
+                      <div className="mt-1 text-[11px] text-slate-500">{f.desc}</div>
                     </div>
-                    <span className="rounded-lg bg-[#EEF0FF] px-2.5 py-1 text-[11px] font-bold text-[#4F46E5]">
-                      Live RPC
-                    </span>
-                  </div>
-                  <div className="h-56 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={realChartSeries}>
-                        <defs>
-                          <linearGradient id="velaArea" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#5B67F1" stopOpacity={0.28} />
-                            <stop offset="95%" stopColor="#5B67F1" stopOpacity={0.01} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                        <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
-                        <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
-                        <Tooltip />
-                        <Area
-                          type="monotone"
-                          dataKey="volume"
-                          stroke="#5B67F1"
-                          strokeWidth={2.5}
-                          fill="url(#velaArea)"
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
+                  ))}
                 </div>
 
-                {/* Global Exchange & Quick Split Widget (Matches Right Card in Reference) */}
-                <div className="vela-card rounded-2xl p-5 lg:col-span-5 flex flex-col justify-between gap-4 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-extrabold text-slate-900">Global Payout Estimator</h2>
-                    <span className="text-[11px] font-bold text-emerald-600">
-                      ● {priceSource === 'live_market_oracle' ? `Live 1 XLM = $${xlmUsdRate}` : `1 XLM = $${xlmUsdRate}`}
-                    </span>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="rounded-xl border border-[#ECEEF6] bg-[#F8F9FE] p-3.5">
-                      <div className="text-[11px] font-semibold text-slate-400">Escrow Asset (XLM)</div>
-                      <div className="mt-1 flex items-center justify-between gap-2">
-                        <span className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-extrabold text-slate-800">
-                          ⚡ XLM
-                        </span>
-                        <input
-                          type="number"
-                          min="1"
-                          value={fxAmountXlm}
-                          onChange={(e) => setFxAmountXlm(e.target.value)}
-                          className="w-32 bg-transparent text-right font-mono text-lg font-extrabold text-slate-900 focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex justify-center -my-1">
-                      <div className="rounded-full border border-[#ECEEF6] bg-white p-1.5 text-[#5B67F1] shadow-sm">
-                        <ArrowLeftRight className="h-3.5 w-3.5" />
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-[#ECEEF6] bg-[#F8F9FE] p-3.5">
-                      <div className="text-[11px] font-semibold text-slate-400">Recipient Local Equivalent</div>
-                      <div className="mt-1 flex items-center justify-between gap-2">
-                        <select
-                          value={fxTarget}
-                          onChange={(e) => setFxTarget(e.target.value as typeof fxTarget)}
-                          className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-extrabold text-slate-800 focus:outline-none"
-                        >
-                          {Object.entries(fxRates).map(([code, meta]) => (
-                            <option key={code} value={code}>
-                              {code} — {meta.label}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="font-mono text-lg font-extrabold text-[#4F46E5]">{fxConverted}</div>
-                      </div>
-                    </div>
-                  </div>
+                <div className="space-y-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleFreighter}
+                    disabled={busyAction === 'freighter'}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-white py-3.5 text-sm font-extrabold text-slate-900 hover:bg-[#EEF0FF] transition"
+                  >
+                    <Wallet className="h-4 w-4 text-[#5B67F1]" />
+                    {busyAction === 'freighter' ? 'Connecting Freighter…' : 'Connect Freighter Wallet'}
+                  </button>
 
                   <button
                     type="button"
-                    onClick={() => setTab('create')}
-                    className="w-full rounded-xl vela-gradient py-3 text-xs font-extrabold text-white shadow-md shadow-indigo-500/20 hover:opacity-95 transition"
+                    onClick={handleInstantWallet}
+                    disabled={busyAction === 'wallet'}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl vela-gradient py-3.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/25 hover:opacity-95 transition"
                   >
-                    Create Atomic Split Deal →
+                    <Sparkles className="h-4 w-4" />
+                    {busyAction === 'wallet'
+                      ? 'Creating & Funding 10,000 XLM via Friendbot…'
+                      : 'Create Instant Funded Testnet Wallet (10,000 XLM)'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowImportForm((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5B67F1] hover:underline pt-1"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    {showImportForm ? 'Hide secret key import' : 'Already have a Testnet wallet? Import Secret Key (S...)'}
+                  </button>
+                </div>
+
+                {showImportForm && (
+                  <form
+                    onSubmit={handleImportWallet}
+                    className="rounded-2xl border border-slate-200 bg-[#F8F9FE] p-4 text-left space-y-3"
+                  >
+                    <label className="text-xs font-bold text-slate-700">
+                      Stellar Testnet Secret Key (stays in your browser only — never sent to server)
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={importSecret}
+                      onChange={(e) => setImportSecret(e.target.value)}
+                      placeholder="S..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs focus:border-[#5B67F1] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busyAction === 'import'}
+                      className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-extrabold text-white hover:bg-slate-800 transition"
+                    >
+                      {busyAction === 'import' ? 'Verifying on Horizon…' : 'Sign In With Testnet Key'}
+                    </button>
+                  </form>
+                )}
+
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Live Soroban Contract: {shortKey(VELA_CONTRACT_ID, 6, 5)}</span>
+                  <button
+                    type="button"
+                    onClick={() => setView('landing')}
+                    className="font-bold text-slate-600 hover:text-[#4F46E5]"
+                  >
+                    ← Back to Home
                   </button>
                 </div>
               </div>
-
-              {/* Bottom 3-Column Row (Matches Reference: Recent Transactions, Active Deals, Operational Metrics) */}
-              <div className="grid gap-5 lg:grid-cols-3">
-                {/* Recent On-Chain Transactions */}
-                <div className="vela-card rounded-2xl p-5 space-y-3.5 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-extrabold text-slate-900">Recent Settlements</h3>
-                    <button
-                      type="button"
-                      onClick={() => setTab('ledger')}
-                      className="text-xs font-bold text-[#5B67F1] hover:underline"
-                    >
-                      View all
-                    </button>
-                  </div>
-                  <div className="space-y-2.5">
-                    {txLog.slice(0, 4).map((tx) => (
-                      <button
-                        key={tx.id}
-                        type="button"
-                        onClick={() => setActiveReceipt(tx)}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-100 bg-[#F8F9FE] p-3 text-left hover:border-indigo-200 transition"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-bold text-slate-900">{tx.label}</div>
-                          <div className="font-mono text-[10px] text-slate-400">
-                            {shortKey(tx.txHash, 8, 6)}
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-mono text-xs font-extrabold text-slate-900">
-                            {tx.amountXlm} XLM
-                          </div>
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                            Confirmed
-                          </span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Active Soroban Escrow Deals */}
-                <div className="vela-card rounded-2xl p-5 space-y-3.5 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-extrabold text-slate-900">Active Escrow Deals</h3>
-                    <button
-                      type="button"
-                      onClick={() => setTab('deals')}
-                      className="text-xs font-bold text-[#5B67F1] hover:underline"
-                    >
-                      Manage
-                    </button>
-                  </div>
-                  <div className="space-y-2.5">
-                    {deals.slice(0, 3).map((d) => (
-                      <div
-                        key={d.id}
-                        className="rounded-xl border border-slate-100 bg-[#F8F9FE] p-3 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-xs font-extrabold text-slate-900">
-                            #{d.id} · {d.title}
-                          </span>
-                          <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#4F46E5]">
-                            {d.status}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] text-slate-500">
-                          <span>{d.splits.length}-way atomic split</span>
-                          <span className="font-mono font-bold text-slate-800">
-                            {d.releasedAmountXlm} / {d.totalAmountXlm} XLM
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Operational Metrics (Exact Match to Screenshot Bottom-Right Card!) */}
-                <div className="vela-card rounded-2xl p-5 space-y-4 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-extrabold text-slate-900">Protocol Metrics</h3>
-                    <a
-                      href={explorerContractUrl()}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-bold text-[#5B67F1] hover:underline"
-                    >
-                      Explorer →
-                    </a>
-                  </div>
-                  {[
-                    { label: 'Atomic Split Accuracy', pct: 100, val: '100%' },
-                    { label: 'Stroop Conservation', pct: 100, val: 'Exact' },
-                    { label: 'Ledger Finality Speed', pct: 95, val: '~5.0s' },
-                    { label: 'Non-Custodial Security', pct: 100, val: 'Soroban' },
-                  ].map((m) => (
-                    <div key={m.label} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-600">{m.label}</span>
-                        <span className="font-extrabold text-slate-900">{m.val}</span>
-                      </div>
-                      <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-[#5B67F1]"
-                          style={{ width: `${m.pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* ==================== DEALS & ESCROW ROOM ==================== */}
-          {tab === 'deals' && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-xl font-extrabold text-slate-900">On-Chain Escrow Deals</h2>
-                  <p className="text-xs text-slate-500">
-                    Every deal below is read live from Soroban contract{' '}
-                    <code className="font-mono text-[#4F46E5]">{shortKey(VELA_CONTRACT_ID, 8, 6)}</code>.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setTab('create')}
-                  className="inline-flex items-center gap-1.5 rounded-xl vela-gradient px-4 py-2.5 text-xs font-bold text-white shadow-sm"
-                >
-                  <Plus className="h-4 w-4" /> New Split Deal
-                </button>
-              </div>
-
-              {filteredDeals.length === 0 ? (
-                <div className="vela-card rounded-3xl p-10 text-center text-sm text-slate-500">
-                  No deals found. Click &ldquo;New Split Deal&rdquo; to deploy one on Stellar Testnet.
-                </div>
-              ) : (
-                <div className="grid gap-5">
-                  {filteredDeals.map((deal) => {
-                    const isClient =
-                      session && session.publicKey.toLowerCase() === deal.client.toLowerCase();
-                    return (
-                      <div key={deal.id} className="vela-card rounded-3xl p-5 sm:p-6 space-y-5">
-                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="rounded-lg bg-[#EEF0FF] px-2.5 py-0.5 font-mono text-xs font-bold text-[#4F46E5]">
-                                DEAL #{deal.id}
-                              </span>
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                                  deal.status === 'Completed'
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : deal.status === 'Disputed'
-                                    ? 'bg-rose-50 text-rose-700'
-                                    : deal.status === 'Funded'
-                                    ? 'bg-indigo-50 text-[#4F46E5]'
-                                    : 'bg-amber-50 text-amber-700'
-                                }`}
-                              >
-                                {deal.status}
-                              </span>
-                            </div>
-                            <h3 className="mt-1.5 text-lg font-extrabold text-slate-900">{deal.title}</h3>
-                            <p className="text-xs text-slate-500 font-mono mt-0.5">
-                              Client: {shortKey(deal.client, 8, 6)} · Arbitrator: {shortKey(deal.arbitrator, 6, 4)}
-                            </p>
-                          </div>
-
-                          <div className="text-right">
-                            <div className="text-xs font-semibold text-slate-400">Escrow Progress</div>
-                            <div className="font-mono text-xl font-extrabold text-slate-900">
-                              {deal.releasedAmountXlm} / {deal.totalAmountXlm} XLM
-                            </div>
-                            {deal.status === 'Unfunded' && (
-                              <button
-                                type="button"
-                                onClick={() => handleFundDeal(deal)}
-                                disabled={busyAction === `fund-${deal.id}` || !isClient}
-                                className="mt-2 inline-flex items-center gap-1.5 rounded-xl vela-gradient px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
-                              >
-                                <Lock className="h-3.5 w-3.5" />
-                                {busyAction === `fund-${deal.id}`
-                                  ? 'Locking XLM…'
-                                  : isClient
-                                  ? `Fund ${deal.totalAmountXlm} XLM On-Chain`
-                                  : 'Only Deal Client Can Fund'}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="grid gap-5 lg:grid-cols-12">
-                          {/* Milestones */}
-                          <div className="lg:col-span-7 space-y-2.5">
-                            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                              Milestones ({deal.milestones.length})
-                            </div>
-                            {deal.milestones.map((m, idx) => (
-                              <div
-                                key={`${deal.id}-m-${idx}`}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-[#F8F9FE] p-3.5"
-                              >
-                                <div>
-                                  <div className="text-sm font-bold text-slate-900">{m.title}</div>
-                                  <div className="font-mono text-xs font-semibold text-[#5B67F1]">
-                                    {m.amountXlm} XLM (≈ ${(m.amountXlm * xlmUsdRate).toFixed(2)})
-                                  </div>
-                                </div>
-                                {m.released ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-700">
-                                    <CheckCircle2 className="h-3.5 w-3.5" /> Released &amp; Split
-                                  </span>
-                                ) : deal.status === 'Funded' ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleReleaseMilestone(deal, idx)}
-                                    disabled={busyAction === `rel-${deal.id}-${idx}` || !isClient}
-                                    className="inline-flex items-center gap-1.5 rounded-xl vela-gradient px-3.5 py-2 text-xs font-bold text-white disabled:opacity-50"
-                                  >
-                                    <Zap className="h-3.5 w-3.5" />
-                                    {busyAction === `rel-${deal.id}-${idx}`
-                                      ? 'Splitting On-Chain…'
-                                      : isClient
-                                      ? 'Approve & Split Now'
-                                      : 'Client Approval Required'}
-                                  </button>
-                                ) : (
-                                  <span className="text-xs font-semibold text-slate-400">Waiting for funding</span>
-                                )}
-                              </div>
-                            ))}
-
-                            {deal.status === 'Funded' && isClient && (
-                              <button
-                                type="button"
-                                onClick={() => handleRaiseDispute(deal)}
-                                disabled={busyAction === `disp-${deal.id}`}
-                                className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 hover:underline pt-1"
-                              >
-                                <AlertTriangle className="h-3.5 w-3.5" /> Freeze Remaining Funds (Dispute)
-                              </button>
-                            )}
-
-                            {deal.status === 'Disputed' &&
-                              session &&
-                              session.publicKey.toLowerCase() === deal.arbitrator.toLowerCase() && (
-                                <div className="flex flex-wrap gap-2 pt-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleResolveDispute(deal, true)}
-                                    disabled={busyAction === `res-${deal.id}-ref`}
-                                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition"
-                                  >
-                                    {busyAction === `res-${deal.id}-ref` ? 'Refunding…' : 'Arbitrator: Refund Client'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleResolveDispute(deal, false)}
-                                    disabled={busyAction === `res-${deal.id}-pay`}
-                                    className="rounded-xl vela-gradient px-3.5 py-2 text-xs font-bold text-white hover:opacity-95 transition"
-                                  >
-                                    {busyAction === `res-${deal.id}-pay` ? 'Splitting…' : 'Arbitrator: Split to Team'}
-                                  </button>
-                                </div>
-                              )}
-                          </div>
-
-                          {/* Atomic Split Waterfall */}
-                          <div className="lg:col-span-5 space-y-2.5">
-                            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                              Atomic Payout Waterfall (100%)
-                            </div>
-                            <div className="rounded-2xl border border-indigo-100 bg-[#F8F9FE] p-4 space-y-2.5">
-                              {deal.splits.map((s) => (
-                                <div key={s.recipient} className="flex items-center justify-between gap-2 text-xs">
-                                  <div className="min-w-0">
-                                    <div className="font-bold text-slate-900 truncate">{s.label}</div>
-                                    <div className="font-mono text-[10px] text-slate-500">
-                                      {shortKey(s.recipient, 8, 6)}
-                                    </div>
-                                  </div>
-                                  <span className="rounded-lg bg-white border border-indigo-100 px-2.5 py-1 font-mono font-extrabold text-[#4F46E5] shrink-0">
-                                    {(s.bps / 100).toFixed(0)}%
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
             </div>
-          )}
-
-          {/* ==================== CREATE SPLIT DEAL WIZARD ==================== */}
-          {tab === 'create' && (
-            <form onSubmit={handleCreateDeal} className="grid gap-6 lg:grid-cols-12">
-              <div className="vela-card rounded-3xl p-6 lg:col-span-7 space-y-5">
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">1. Deal &amp; Milestones</h2>
-                  <p className="text-xs text-slate-500">
-                    Deploys a real multi-milestone escrow record onto Stellar Soroban Testnet.
-                  </p>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="text-xs font-bold text-slate-600">Deal Title</label>
-                    <input
-                      required
-                      value={dealTitle}
-                      onChange={(e) => setDealTitle(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#5B67F1] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-slate-600">Arbitrator Address (Optional)</label>
-                    <input
-                      value={arbitratorAddr}
-                      onChange={(e) => setArbitratorAddr(e.target.value)}
-                      placeholder="G... (defaults to your wallet)"
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 font-mono text-xs focus:border-[#5B67F1] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold uppercase tracking-wider text-slate-400">Milestones</label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMilestones((prev) => [
-                          ...prev,
-                          { title: `Milestone ${prev.length + 1}`, amountXlm: '50' },
-                        ])
-                      }
-                      className="text-xs font-bold text-[#5B67F1] hover:underline"
-                    >
-                      + Add Milestone
-                    </button>
-                  </div>
-                  {milestones.map((m, idx) => (
-                    <div key={idx} className="flex flex-col sm:grid sm:grid-cols-12 gap-2 sm:items-center">
-                      <input
-                        required
-                        value={m.title}
-                        onChange={(e) => {
-                          const next = [...milestones];
-                          next[idx] = { ...m, title: e.target.value };
-                          setMilestones(next);
-                        }}
-                        className="w-full sm:col-span-7 rounded-xl border border-slate-200 bg-[#F8F9FE] px-3 py-2 text-xs font-semibold"
-                      />
-                      <div className="flex items-center gap-2 sm:col-span-5">
-                        <input
-                          required
-                          type="number"
-                          min="1"
-                          value={m.amountXlm}
-                          onChange={(e) => {
-                            const next = [...milestones];
-                            next[idx] = { ...m, amountXlm: e.target.value };
-                            setMilestones(next);
-                          }}
-                          className="w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3 py-2 font-mono text-xs font-bold text-right"
-                        />
-                        <span className="text-[11px] font-bold text-slate-400 shrink-0">XLM</span>
-                        {milestones.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setMilestones(milestones.filter((_, i) => i !== idx))}
-                            className="p-1.5 text-rose-500 hover:text-rose-700 shrink-0"
-                            aria-label="Remove milestone"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Right Column: Atomic Waterfall Builder */}
-              <div className="vela-card rounded-3xl p-6 lg:col-span-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-lg font-extrabold text-slate-900">2. Atomic Split</h2>
-                    <p className="text-xs text-slate-500">Must total 100% (10,000 BPS)</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {splits.length < 8 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSplits((prev) => [
-                            ...prev,
-                            {
-                              label: `Member ${prev.length + 1}`,
-                              recipient: Keypair.random().publicKey(),
-                              bps: 0,
-                            },
-                          ])
-                        }
-                        className="text-xs font-bold text-[#5B67F1] hover:underline"
-                      >
-                        + Add
-                      </button>
-                    )}
-                    <span
-                      className={`rounded-full px-3 py-1 font-mono text-xs font-extrabold ${
-                        totalBps === 10000 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-                      }`}
-                    >
-                      {(totalBps / 100).toFixed(0)}% / 100%
+          ) : (
+            <>
+              {/* Profile Claim Banner if user has not set a @handle yet */}
+              {!myProfile && tab !== 'profile' && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-[#EEF0FF] px-4 py-3">
+                  <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-700">
+                    <UserCheck className="h-4 w-4 text-[#4F46E5] shrink-0" />
+                    <span>
+                      Claim your unique <strong className="text-[#4F46E5]">@handle</strong> so other wallets can find
+                      and pay you in atomic escrow splits.
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('profile')}
+                    className="rounded-xl vela-gradient px-3.5 py-1.5 text-xs font-extrabold text-white"
+                  >
+                    Claim @handle →
+                  </button>
                 </div>
+              )}
 
-                <div className="space-y-3">
-                  {splits.map((s, idx) => (
-                    <div key={idx} className="rounded-2xl border border-slate-100 bg-[#F8F9FE] p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <input
-                          required
-                          value={s.label}
-                          onChange={(e) => {
-                            const next = [...splits];
-                            next[idx] = { ...s, label: e.target.value };
-                            setSplits(next);
-                          }}
-                          className="w-full bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
-                        />
-                        <div className="flex items-center gap-1 shrink-0">
-                          <input
-                            type="number"
-                            min="1"
-                            max="100"
-                            value={Math.round(s.bps / 100)}
-                            onChange={(e) => {
-                              const next = [...splits];
-                              next[idx] = { ...s, bps: Math.max(0, Number(e.target.value)) * 100 };
-                              setSplits(next);
-                            }}
-                            className="w-14 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-bold text-[#4F46E5]"
-                          />
-                          <span className="text-xs font-bold text-slate-500">%</span>
+              {/* ==================== DASHBOARD (100% WALLET-SCOPED!) ==================== */}
+              {tab === 'dashboard' && (
+                <>
+                  {/* 4 KPI Cards — strictly THIS wallet's live numbers! */}
+                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="vela-card rounded-2xl p-5">
+                      <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+                        <span>My Wallet Balance</span>
+                        <Wallet className="h-4 w-4 text-[#5B67F1]" />
+                      </div>
+                      <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+                        {session.balanceXlm.toLocaleString()} XLM
+                      </div>
+                      <div className="mt-1 text-[11px] font-semibold text-emerald-600">
+                        ≈ ${(session.balanceXlm * xlmUsdRate).toFixed(2)} USD · Live Horizon
+                      </div>
+                    </div>
+
+                    <div className="vela-card rounded-2xl p-5">
+                      <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+                        <span>My Locked in Escrow</span>
+                        <Lock className="h-4 w-4 text-indigo-500" />
+                      </div>
+                      <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+                        {myLockedXlm.toLocaleString()} XLM
+                      </div>
+                      <div className="mt-1 text-[11px] font-semibold text-slate-500">
+                        ≈ ${(myLockedXlm * xlmUsdRate).toFixed(2)} USD across your active deals
+                      </div>
+                    </div>
+
+                    <div className="vela-card rounded-2xl p-5">
+                      <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+                        <span>My Released &amp; Split</span>
+                        <ArrowDownLeft className="h-4 w-4 text-emerald-500" />
+                      </div>
+                      <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+                        {myReleasedXlm.toLocaleString()} XLM
+                      </div>
+                      <div className="mt-1 text-[11px] font-semibold text-emerald-600">
+                        {myTxLog.filter((t) => t.action === 'release_milestone').length} atomic settlement(s)
+                      </div>
+                    </div>
+
+                    <div className="vela-card rounded-2xl p-5">
+                      <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+                        <span>My Escrow Deals</span>
+                        <Zap className="h-4 w-4 text-amber-500" />
+                      </div>
+                      <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
+                        {myDeals.length}
+                      </div>
+                      <div className="mt-1 text-[11px] font-semibold text-slate-500">
+                        ~5.0s Soroban finality · {profiles.length} directory user(s)
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Middle Row: My Treasury Chart (7) + Global Payout Estimator (5) */}
+                  <div className="grid gap-5 lg:grid-cols-12">
+                    <div className="vela-card rounded-2xl p-5 lg:col-span-7 min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-4">
+                        <div>
+                          <h2 className="text-sm font-extrabold text-slate-900">My Treasury &amp; Escrow Activity</h2>
+                          <p className="text-[11px] text-slate-400">
+                            Verified Soroban volume strictly for {myProfile ? `@${myProfile.handle}` : shortKey(session.publicKey, 6, 4)}
+                          </p>
+                        </div>
+                        <span className="rounded-lg bg-[#EEF0FF] px-2.5 py-1 text-[11px] font-bold text-[#4F46E5]">
+                          Live RPC
+                        </span>
+                      </div>
+                      {myChartSeries.length === 0 ? (
+                        <div className="h-56 w-full flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-[#F8F9FE] p-6 text-center space-y-2.5">
+                          <GitBranch className="h-7 w-7 text-[#5B67F1]" />
+                          <div className="text-sm font-extrabold text-slate-800">No escrow activity on this wallet yet</div>
+                          <p className="text-xs text-slate-500 max-w-sm">
+                            Create your first atomic split deal or share your Stellar address / @handle to receive a milestone payout.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setTab('create')}
+                            className="mt-1 rounded-xl vela-gradient px-4 py-2 text-xs font-extrabold text-white"
+                          >
+                            + Create Your First Split Deal
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="h-56 w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <AreaChart data={myChartSeries}>
+                              <defs>
+                                <linearGradient id="velaArea" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="5%" stopColor="#5B67F1" stopOpacity={0.28} />
+                                  <stop offset="95%" stopColor="#5B67F1" stopOpacity={0.01} />
+                                </linearGradient>
+                              </defs>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
+                              <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+                              <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} axisLine={false} tickLine={false} />
+                              <Tooltip />
+                              <Area
+                                type="monotone"
+                                dataKey="volume"
+                                stroke="#5B67F1"
+                                strokeWidth={2.5}
+                                fill="url(#velaArea)"
+                              />
+                            </AreaChart>
+                          </ResponsiveContainer>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Global Payout Estimator */}
+                    <div className="vela-card rounded-2xl p-5 lg:col-span-5 flex flex-col justify-between gap-4 min-w-0">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-sm font-extrabold text-slate-900">Global Payout Estimator</h2>
+                        <span className="text-[11px] font-bold text-emerald-600">
+                          ● {priceSource === 'live_market_oracle' ? `Live 1 XLM = $${xlmUsdRate}` : `1 XLM = $${xlmUsdRate}`}
+                        </span>
+                      </div>
+
+                      <div className="space-y-3">
+                        <div className="rounded-xl border border-[#ECEEF6] bg-[#F8F9FE] p-3.5">
+                          <div className="text-[11px] font-semibold text-slate-400">Escrow Asset (XLM)</div>
+                          <div className="mt-1 flex items-center justify-between gap-2">
+                            <span className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-extrabold text-slate-800">
+                              ⚡ XLM
+                            </span>
+                            <input
+                              type="number"
+                              min="1"
+                              value={fxAmountXlm}
+                              onChange={(e) => setFxAmountXlm(e.target.value)}
+                              className="w-32 bg-transparent text-right font-mono text-lg font-extrabold text-slate-900 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex justify-center -my-1">
+                          <div className="rounded-full border border-[#ECEEF6] bg-white p-1.5 text-[#5B67F1] shadow-sm">
+                            <ArrowLeftRight className="h-3.5 w-3.5" />
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-[#ECEEF6] bg-[#F8F9FE] p-3.5">
+                          <div className="text-[11px] font-semibold text-slate-400">Recipient Local Equivalent</div>
+                          <div className="mt-1 flex items-center justify-between gap-2">
+                            <select
+                              value={fxTarget}
+                              onChange={(e) => setFxTarget(e.target.value as typeof fxTarget)}
+                              className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-extrabold text-slate-800 focus:outline-none"
+                            >
+                              {Object.entries(fxRates).map(([code, meta]) => (
+                                <option key={code} value={code}>
+                                  {code} — {meta.label}
+                                </option>
+                              ))}
+                            </select>
+                            <div className="font-mono text-lg font-extrabold text-[#4F46E5]">{fxConverted}</div>
+                          </div>
                         </div>
                       </div>
-                      <input
-                        required
-                        value={s.recipient}
-                        onChange={(e) => {
-                          const next = [...splits];
-                          next[idx] = { ...s, recipient: e.target.value.trim() };
-                          setSplits(next);
-                        }}
-                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[10px] text-slate-600"
-                      />
-                    </div>
-                  ))}
-                </div>
 
-                <div className="rounded-2xl bg-[#EEF0FF] p-3.5 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-700">Total Escrow Value</span>
-                  <span className="font-mono text-base font-extrabold text-[#4F46E5]">
-                    {totalDealXlm.toLocaleString()} XLM
-                  </span>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={busyAction === 'create_deal' || totalBps !== 10000}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl vela-gradient py-3.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/25 hover:opacity-95 transition disabled:opacity-50"
-                >
-                  <GitBranch className="h-4 w-4" />
-                  {busyAction === 'create_deal'
-                    ? 'Deploying Deal On-Chain…'
-                    : 'Deploy Escrow & Waterfall On-Chain'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* ==================== WATERFALL LEDGER ==================== */}
-          {tab === 'ledger' && (
-            <div className="vela-card rounded-3xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">Verified On-Chain Waterfall Ledger</h2>
-                  <p className="text-xs text-slate-500">
-                    Click any row to open its downloadable PNG/PDF settlement receipt or verify directly on Stellar Expert.
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
-                  <ShieldCheck className="h-3.5 w-3.5" /> Stellar Testnet
-                </span>
-              </div>
-
-              <div className="space-y-2.5">
-                {txLog.map((tx) => (
-                  <div
-                    key={tx.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F8F9FE] p-4"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-900">{tx.label}</div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                        <span>Deal #{tx.dealId}</span>
-                        <span>{new Date(tx.timestamp).toLocaleString()}</span>
-                        <a
-                          href={explorerTxUrl(tx.txHash)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono font-bold text-[#5B67F1] hover:underline"
-                        >
-                          {shortKey(tx.txHash, 10, 8)} <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-sm font-extrabold text-slate-900">
-                        {tx.amountXlm} XLM
-                      </span>
                       <button
                         type="button"
-                        onClick={() => setActiveReceipt(tx)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-[#4F46E5] hover:bg-[#EEF0FF] transition"
+                        onClick={() => setTab('create')}
+                        className="w-full rounded-xl vela-gradient py-3 text-xs font-extrabold text-white shadow-md shadow-indigo-500/20 hover:opacity-95 transition"
                       >
-                        <Receipt className="h-3.5 w-3.5" /> Receipt
+                        Create Atomic Split Deal →
                       </button>
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
+
+                  {/* Bottom 3-Column Row */}
+                  <div className="grid gap-5 lg:grid-cols-3">
+                    {/* My Recent Settlements */}
+                    <div className="vela-card rounded-2xl p-5 space-y-3.5 min-w-0">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-extrabold text-slate-900">My Recent Settlements</h3>
+                        <button
+                          type="button"
+                          onClick={() => setTab('ledger')}
+                          className="text-xs font-bold text-[#5B67F1] hover:underline"
+                        >
+                          View all
+                        </button>
+                      </div>
+                      {myTxLog.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-[#F8F9FE] p-5 text-center text-xs text-slate-500">
+                          No settlements for your wallet yet.
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {myTxLog.slice(0, 4).map((tx) => (
+                            <button
+                              key={tx.id}
+                              type="button"
+                              onClick={() => setActiveReceipt(tx)}
+                              className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-100 bg-[#F8F9FE] p-3 text-left hover:border-indigo-200 transition"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-bold text-slate-900">{tx.label}</div>
+                                <div className="font-mono text-[10px] text-slate-400">
+                                  {shortKey(tx.txHash, 8, 6)}
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div className="font-mono text-xs font-extrabold text-slate-900">
+                                  {tx.amountXlm} XLM
+                                </div>
+                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                  Confirmed
+                                </span>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* My Active Escrow Deals */}
+                    <div className="vela-card rounded-2xl p-5 space-y-3.5 min-w-0">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-extrabold text-slate-900">My Active Deals</h3>
+                        <button
+                          type="button"
+                          onClick={() => setTab('deals')}
+                          className="text-xs font-bold text-[#5B67F1] hover:underline"
+                        >
+                          Manage
+                        </button>
+                      </div>
+                      {myDeals.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-[#F8F9FE] p-5 text-center text-xs text-slate-500">
+                          No active escrow deals linked to your wallet yet.
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {myDeals.slice(0, 3).map((d) => {
+                            const roleLabel =
+                              d.client === session.publicKey
+                                ? 'Client'
+                                : d.splits.some((s) => s.recipient === session.publicKey)
+                                ? 'Recipient'
+                                : 'Arbitrator';
+                            return (
+                              <div
+                                key={d.id}
+                                className="rounded-xl border border-slate-100 bg-[#F8F9FE] p-3 space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate text-xs font-extrabold text-slate-900">
+                                    #{d.id} · {d.title}
+                                  </span>
+                                  <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#4F46E5] shrink-0">
+                                    {roleLabel}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                                  <span>{d.status} · {d.splits.length}-way split</span>
+                                  <span className="font-mono font-bold text-slate-800">
+                                    {d.releasedAmountXlm} / {d.totalAmountXlm} XLM
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Protocol Health & Public Explorer Summary */}
+                    <div className="vela-card rounded-2xl p-5 space-y-4 min-w-0">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-extrabold text-slate-900">Protocol Status</h3>
+                        <a
+                          href={explorerContractUrl()}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-bold text-[#5B67F1] hover:underline"
+                        >
+                          Explorer →
+                        </a>
+                      </div>
+                      {[
+                        { label: 'Atomic Split Accuracy', pct: 100, val: '100%' },
+                        { label: 'Stroop Conservation', pct: 100, val: 'Exact' },
+                        { label: 'Ledger Finality Speed', pct: 95, val: '~5.0s' },
+                        { label: 'Wallet Isolation', pct: 100, val: 'Strict' },
+                      ].map((m) => (
+                        <div key={m.label} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-slate-600">{m.label}</span>
+                            <span className="font-extrabold text-slate-900">{m.val}</span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#5B67F1]"
+                              style={{ width: `${m.pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* ==================== DEALS & ESCROW ROOM ==================== */}
+              {tab === 'deals' && (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-xl font-extrabold text-slate-900">On-Chain Escrow Deals</h2>
+                      <p className="text-xs text-slate-500">
+                        Showing {dealsScope === 'mine' ? 'only deals involving your connected wallet' : 'all public on-chain deals on Soroban contract'}{' '}
+                        <code className="font-mono text-[#4F46E5]">{shortKey(VELA_CONTRACT_ID, 8, 6)}</code>.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+                        <button
+                          type="button"
+                          onClick={() => setDealsScope('mine')}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                            dealsScope === 'mine' ? 'bg-[#EEF0FF] text-[#4F46E5]' : 'text-slate-500'
+                          }`}
+                        >
+                          My Deals ({myDeals.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDealsScope('all')}
+                          className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                            dealsScope === 'all' ? 'bg-[#EEF0FF] text-[#4F46E5]' : 'text-slate-500'
+                          }`}
+                        >
+                          <Globe className="h-3.5 w-3.5" /> Public Explorer ({deals.length})
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setTab('create')}
+                        className="inline-flex items-center gap-1.5 rounded-xl vela-gradient px-4 py-2.5 text-xs font-bold text-white shadow-sm"
+                      >
+                        <Plus className="h-4 w-4" /> New Split Deal
+                      </button>
+                    </div>
+                  </div>
+
+                  {visibleDeals.length === 0 ? (
+                    <div className="vela-card rounded-3xl p-10 text-center space-y-3">
+                      <div className="text-sm font-extrabold text-slate-800">
+                        No escrow deals found for your wallet yet
+                      </div>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto">
+                        Create a new deal and add another wallet&apos;s <span className="font-bold">@handle</span> or{' '}
+                        <code className="font-mono">G...</code> address as a split recipient, or share your address so
+                        someone can include you in an escrow.
+                      </p>
+                      <div className="flex flex-wrap justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setTab('create')}
+                          className="rounded-xl vela-gradient px-4 py-2 text-xs font-extrabold text-white"
+                        >
+                          + Create Split Deal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDealsScope('all')}
+                          className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700"
+                        >
+                          Inspect Public Contract Deals ({deals.length})
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid gap-5">
+                      {visibleDeals.map((deal) => {
+                        const isClient = session.publicKey === deal.client;
+                        const isArbitrator = session.publicKey === deal.arbitrator;
+                        const mySplit = deal.splits.find((s) => s.recipient === session.publicKey);
+                        return (
+                          <div key={deal.id} className="vela-card rounded-3xl p-5 sm:p-6 space-y-5">
+                            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="rounded-lg bg-[#EEF0FF] px-2.5 py-0.5 font-mono text-xs font-bold text-[#4F46E5]">
+                                    DEAL #{deal.id}
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                                      deal.status === 'Completed'
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : deal.status === 'Disputed'
+                                        ? 'bg-rose-50 text-rose-700'
+                                        : deal.status === 'Funded'
+                                        ? 'bg-indigo-50 text-[#4F46E5]'
+                                        : 'bg-amber-50 text-amber-700'
+                                    }`}
+                                  >
+                                    {deal.status}
+                                  </span>
+                                  {isClient && (
+                                    <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                                      You: Client (Payer)
+                                    </span>
+                                  )}
+                                  {mySplit && (
+                                    <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                                      You: Recipient ({(mySplit.bps / 100).toFixed(0)}% Share)
+                                    </span>
+                                  )}
+                                  {isArbitrator && !isClient && (
+                                    <span className="rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                                      You: Arbitrator
+                                    </span>
+                                  )}
+                                  {!isClient && !mySplit && !isArbitrator && (
+                                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-500">
+                                      Public On-Chain Deal (Read-Only)
+                                    </span>
+                                  )}
+                                </div>
+                                <h3 className="mt-1.5 text-lg font-extrabold text-slate-900">{deal.title}</h3>
+                                <p className="text-xs text-slate-500 font-mono mt-0.5">
+                                  Client: {formatAddressLabel(deal.client)} · Arbitrator: {formatAddressLabel(deal.arbitrator)}
+                                </p>
+                              </div>
+
+                              <div className="text-right">
+                                <div className="text-xs font-semibold text-slate-400">Escrow Progress</div>
+                                <div className="font-mono text-xl font-extrabold text-slate-900">
+                                  {deal.releasedAmountXlm} / {deal.totalAmountXlm} XLM
+                                </div>
+                                {deal.status === 'Unfunded' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleFundDeal(deal)}
+                                    disabled={busyAction === `fund-${deal.id}` || !isClient}
+                                    className="mt-2 inline-flex items-center gap-1.5 rounded-xl vela-gradient px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                                  >
+                                    <Lock className="h-3.5 w-3.5" />
+                                    {busyAction === `fund-${deal.id}`
+                                      ? 'Locking XLM…'
+                                      : isClient
+                                      ? `Fund ${deal.totalAmountXlm} XLM On-Chain`
+                                      : 'Only Deal Client Can Fund'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="grid gap-5 lg:grid-cols-12">
+                              {/* Milestones */}
+                              <div className="lg:col-span-7 space-y-2.5">
+                                <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                                  Milestones ({deal.milestones.length})
+                                </div>
+                                {deal.milestones.map((m, idx) => (
+                                  <div
+                                    key={`${deal.id}-m-${idx}`}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-[#F8F9FE] p-3.5"
+                                  >
+                                    <div>
+                                      <div className="text-sm font-bold text-slate-900">{m.title}</div>
+                                      <div className="font-mono text-xs font-semibold text-[#5B67F1]">
+                                        {m.amountXlm} XLM (≈ ${(m.amountXlm * xlmUsdRate).toFixed(2)})
+                                        {mySplit && (
+                                          <span className="ml-2 text-emerald-600">
+                                            · Your share: {((m.amountXlm * mySplit.bps) / 10000).toFixed(2)} XLM
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    {m.released ? (
+                                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-700">
+                                        <CheckCircle2 className="h-3.5 w-3.5" /> Released &amp; Split
+                                      </span>
+                                    ) : deal.status === 'Funded' ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleReleaseMilestone(deal, idx)}
+                                        disabled={busyAction === `rel-${deal.id}-${idx}` || !isClient}
+                                        className="inline-flex items-center gap-1.5 rounded-xl vela-gradient px-3.5 py-2 text-xs font-bold text-white disabled:opacity-50"
+                                      >
+                                        <Zap className="h-3.5 w-3.5" />
+                                        {busyAction === `rel-${deal.id}-${idx}`
+                                          ? 'Splitting On-Chain…'
+                                          : isClient
+                                          ? 'Approve & Split Now'
+                                          : 'Awaiting Client Approval'}
+                                      </button>
+                                    ) : (
+                                      <span className="text-xs font-semibold text-slate-400">Waiting for funding</span>
+                                    )}
+                                  </div>
+                                ))}
+
+                                {deal.status === 'Funded' && isClient && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRaiseDispute(deal)}
+                                    disabled={busyAction === `disp-${deal.id}`}
+                                    className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 hover:underline pt-1"
+                                  >
+                                    <AlertTriangle className="h-3.5 w-3.5" /> Freeze Remaining Funds (Dispute)
+                                  </button>
+                                )}
+
+                                {deal.status === 'Disputed' && isArbitrator && (
+                                  <div className="flex flex-wrap gap-2 pt-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleResolveDispute(deal, true)}
+                                      disabled={busyAction === `res-${deal.id}-ref`}
+                                      className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition"
+                                    >
+                                      {busyAction === `res-${deal.id}-ref` ? 'Refunding…' : 'Arbitrator: Refund Client'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleResolveDispute(deal, false)}
+                                      disabled={busyAction === `res-${deal.id}-pay`}
+                                      className="rounded-xl vela-gradient px-3.5 py-2 text-xs font-bold text-white hover:opacity-95 transition"
+                                    >
+                                      {busyAction === `res-${deal.id}-pay` ? 'Splitting…' : 'Arbitrator: Split to Team'}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Atomic Split Waterfall */}
+                              <div className="lg:col-span-5 space-y-2.5">
+                                <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                                  Atomic Payout Waterfall (100%)
+                                </div>
+                                <div className="rounded-2xl border border-indigo-100 bg-[#F8F9FE] p-4 space-y-2.5">
+                                  {deal.splits.map((s) => {
+                                    const isMe = s.recipient === session.publicKey;
+                                    return (
+                                      <div key={`${s.recipient}-${s.label}`} className="flex items-center justify-between gap-2 text-xs">
+                                        <div className="min-w-0">
+                                          <div className="font-bold text-slate-900 truncate">
+                                            {s.label}{' '}
+                                            {isMe && (
+                                              <span className="ml-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                                                YOU
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="font-mono text-[10px] text-slate-500">
+                                            {formatAddressLabel(s.recipient)}
+                                          </div>
+                                        </div>
+                                        <span className="rounded-lg bg-white border border-indigo-100 px-2.5 py-1 font-mono font-extrabold text-[#4F46E5] shrink-0">
+                                          {(s.bps / 100).toFixed(0)}%
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ==================== CREATE SPLIT DEAL WIZARD ==================== */}
+              {tab === 'create' && (
+                <form onSubmit={handleCreateDeal} className="grid gap-6 lg:grid-cols-12">
+                  <div className="vela-card rounded-3xl p-6 lg:col-span-7 space-y-5">
+                    <div>
+                      <h2 className="text-lg font-extrabold text-slate-900">1. Deal &amp; Milestones</h2>
+                      <p className="text-xs text-slate-500">
+                        Deploys a real multi-milestone escrow record onto Stellar Soroban Testnet from your wallet.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs font-bold text-slate-600">Deal Title</label>
+                        <input
+                          required
+                          value={dealTitle}
+                          onChange={(e) => setDealTitle(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#5B67F1] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-600">Arbitrator Address (Optional)</label>
+                        <input
+                          value={arbitratorAddr}
+                          onChange={(e) => setArbitratorAddr(e.target.value)}
+                          placeholder="G... (defaults to your wallet)"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 font-mono text-xs focus:border-[#5B67F1] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold uppercase tracking-wider text-slate-400">Milestones</label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMilestones((prev) => [
+                              ...prev,
+                              { title: `Milestone ${prev.length + 1}`, amountXlm: '50' },
+                            ])
+                          }
+                          className="text-xs font-bold text-[#5B67F1] hover:underline"
+                        >
+                          + Add Milestone
+                        </button>
+                      </div>
+                      {milestones.map((m, idx) => (
+                        <div key={idx} className="flex flex-col sm:grid sm:grid-cols-12 gap-2 sm:items-center">
+                          <input
+                            required
+                            value={m.title}
+                            onChange={(e) => {
+                              const next = [...milestones];
+                              next[idx] = { ...m, title: e.target.value };
+                              setMilestones(next);
+                            }}
+                            className="w-full sm:col-span-7 rounded-xl border border-slate-200 bg-[#F8F9FE] px-3 py-2 text-xs font-semibold"
+                          />
+                          <div className="flex items-center gap-2 sm:col-span-5">
+                            <input
+                              required
+                              type="number"
+                              min="1"
+                              value={m.amountXlm}
+                              onChange={(e) => {
+                                const next = [...milestones];
+                                next[idx] = { ...m, amountXlm: e.target.value };
+                                setMilestones(next);
+                              }}
+                              className="w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3 py-2 font-mono text-xs font-bold text-right"
+                            />
+                            <span className="text-[11px] font-bold text-slate-400 shrink-0">XLM</span>
+                            {milestones.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setMilestones(milestones.filter((_, i) => i !== idx))}
+                                className="p-1.5 text-rose-500 hover:text-rose-700 shrink-0"
+                                aria-label="Remove milestone"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Right Column: Real Multi-Wallet Atomic Waterfall Builder */}
+                  <div className="vela-card rounded-3xl p-6 lg:col-span-5 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-lg font-extrabold text-slate-900">2. Atomic Split</h2>
+                        <p className="text-xs text-slate-500">Pick registered @handles or paste real G... wallets</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {splits.length < 8 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSplits((prev) => [
+                                ...prev,
+                                { label: `Recipient ${prev.length + 1}`, recipient: '', bps: 0 },
+                              ])
+                            }
+                            className="text-xs font-bold text-[#5B67F1] hover:underline"
+                          >
+                            + Add
+                          </button>
+                        )}
+                        <span
+                          className={`rounded-full px-3 py-1 font-mono text-xs font-extrabold ${
+                            totalBps === 10000 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                          }`}
+                        >
+                          {(totalBps / 100).toFixed(0)}% / 100%
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      {splits.map((s, idx) => {
+                        const validAddr = isValidStellarPublicKey(s.recipient);
+                        return (
+                          <div key={idx} className="rounded-2xl border border-slate-100 bg-[#F8F9FE] p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <input
+                                required
+                                value={s.label}
+                                onChange={(e) => {
+                                  const next = [...splits];
+                                  next[idx] = { ...s, label: e.target.value };
+                                  setSplits(next);
+                                }}
+                                className="w-full bg-transparent text-xs font-bold text-slate-900 focus:outline-none"
+                              />
+                              <div className="flex items-center gap-1 shrink-0">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max="100"
+                                  value={Math.round(s.bps / 100)}
+                                  onChange={(e) => {
+                                    const next = [...splits];
+                                    next[idx] = { ...s, bps: Math.max(0, Number(e.target.value)) * 100 };
+                                    setSplits(next);
+                                  }}
+                                  className="w-14 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-bold text-[#4F46E5]"
+                                />
+                                <span className="text-xs font-bold text-slate-500">%</span>
+                                {splits.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSplits(splits.filter((_, i) => i !== idx))}
+                                    className="p-1 text-rose-400 hover:text-rose-600"
+                                    aria-label="Remove recipient"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Quick-pick from Registered Vela Users */}
+                            {profiles.length > 0 && (
+                              <select
+                                value={profiles.some((p) => p.publicKey === s.recipient) ? s.recipient : ''}
+                                onChange={(e) => {
+                                  const chosen = profiles.find((p) => p.publicKey === e.target.value);
+                                  if (!chosen) return;
+                                  const next = [...splits];
+                                  next[idx] = {
+                                    ...s,
+                                    label: chosen.displayName || `@${chosen.handle}`,
+                                    recipient: chosen.publicKey,
+                                  };
+                                  setSplits(next);
+                                }}
+                                className="w-full rounded-lg border border-indigo-100 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 focus:border-[#5B67F1] focus:outline-none"
+                              >
+                                <option value="">Select registered @handle (or paste G... below)</option>
+                                {profiles.map((p) => (
+                                  <option key={p.publicKey} value={p.publicKey}>
+                                    @{p.handle} — {p.displayName} ({shortKey(p.publicKey, 5, 4)})
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+
+                            <input
+                              required
+                              value={s.recipient}
+                              placeholder="Paste recipient Stellar public key (G...)"
+                              onChange={(e) => {
+                                const next = [...splits];
+                                next[idx] = { ...s, recipient: e.target.value.trim() };
+                                setSplits(next);
+                              }}
+                              className={`w-full rounded-lg border bg-white px-2.5 py-1.5 font-mono text-[10px] focus:outline-none ${
+                                !s.recipient
+                                  ? 'border-slate-200 text-slate-600'
+                                  : validAddr
+                                  ? 'border-emerald-300 text-emerald-800'
+                                  : 'border-rose-300 text-rose-700'
+                              }`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="rounded-2xl bg-[#EEF0FF] p-3.5 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-700">Total Escrow Value</span>
+                      <span className="font-mono text-base font-extrabold text-[#4F46E5]">
+                        {totalDealXlm.toLocaleString()} XLM
+                      </span>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={busyAction === 'create_deal' || totalBps !== 10000}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-2xl vela-gradient py-3.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/25 hover:opacity-95 transition disabled:opacity-50"
+                    >
+                      <GitBranch className="h-4 w-4" />
+                      {busyAction === 'create_deal'
+                        ? 'Deploying Deal On-Chain…'
+                        : 'Deploy Escrow & Waterfall On-Chain'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* ==================== WATERFALL LEDGER ==================== */}
+              {tab === 'ledger' && (
+                <div className="vela-card rounded-3xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-extrabold text-slate-900">Verified On-Chain Waterfall Ledger</h2>
+                      <p className="text-xs text-slate-500">
+                        Click any row to open its downloadable PNG/PDF settlement receipt or verify directly on Stellar Expert.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+                        <button
+                          type="button"
+                          onClick={() => setLedgerScope('mine')}
+                          className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                            ledgerScope === 'mine' ? 'bg-[#EEF0FF] text-[#4F46E5]' : 'text-slate-500'
+                          }`}
+                        >
+                          My Activity ({myTxLog.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLedgerScope('all')}
+                          className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                            ledgerScope === 'all' ? 'bg-[#EEF0FF] text-[#4F46E5]' : 'text-slate-500'
+                          }`}
+                        >
+                          All Contract ({txLog.length})
+                        </button>
+                      </div>
+                      <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                        <ShieldCheck className="h-3.5 w-3.5" /> Stellar Testnet
+                      </span>
+                    </div>
+                  </div>
+
+                  {visibleTxLog.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-[#F8F9FE] p-8 text-center text-xs text-slate-500">
+                      No verified on-chain transactions for your wallet yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {visibleTxLog.map((tx) => (
+                        <div
+                          key={tx.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F8F9FE] p-4"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-slate-900">{tx.label}</div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                              <span>Deal #{tx.dealId}</span>
+                              <span>{new Date(tx.timestamp).toLocaleString()}</span>
+                              <a
+                                href={explorerTxUrl(tx.txHash)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-mono font-bold text-[#5B67F1] hover:underline"
+                              >
+                                {shortKey(tx.txHash, 10, 8)} <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="font-mono text-sm font-extrabold text-slate-900">
+                              {tx.amountXlm} XLM
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setActiveReceipt(tx)}
+                              className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-[#4F46E5] hover:bg-[#EEF0FF] transition"
+                            >
+                              <Receipt className="h-3.5 w-3.5" /> Receipt
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ==================== PROFILE, WALLET & DIRECTORY ==================== */}
+              {tab === 'profile' && (
+                <div className="grid gap-6 lg:grid-cols-12">
+                  {/* Left: Claim / Update Profile + Wallet Keys */}
+                  <div className="lg:col-span-7 space-y-6">
+                    <form onSubmit={handleSaveProfile} className="vela-card rounded-3xl p-6 space-y-4">
+                      <div>
+                        <h2 className="text-lg font-extrabold text-slate-900">My Vela Identity</h2>
+                        <p className="text-xs text-slate-500">
+                          Link a unique <code className="font-mono text-[#4F46E5]">@handle</code> to your Stellar wallet
+                          so other users can discover and pay you in real multi-wallet escrow splits.
+                        </p>
+                      </div>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="text-xs font-bold text-slate-600">@handle (unique)</label>
+                          <input
+                            required
+                            value={profileHandle}
+                            onChange={(e) => setProfileHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                            placeholder="e.g. bami_dev"
+                            className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 font-mono text-sm font-bold focus:border-[#5B67F1] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-slate-600">Display Name</label>
+                          <input
+                            required
+                            value={profileName}
+                            onChange={(e) => setProfileName(e.target.value)}
+                            placeholder="e.g. Bami Studio"
+                            className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#5B67F1] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-600">Account Role</label>
+                        <select
+                          value={profileRole}
+                          onChange={(e) => setProfileRole(e.target.value as VelaUserProfile['role'])}
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#5B67F1] focus:outline-none"
+                        >
+                          <option value="Client">Client (Funds Escrows)</option>
+                          <option value="Freelancer">Freelancer (Receives Splits)</option>
+                          <option value="Agency">Agency / Team Lead</option>
+                          <option value="Arbitrator">Independent Arbitrator</option>
+                        </select>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={busyAction === 'save_profile'}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl vela-gradient px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-indigo-500/20 hover:opacity-95 transition"
+                      >
+                        <UserCheck className="h-4 w-4" />
+                        {busyAction === 'save_profile' ? 'Saving to Cloud…' : 'Save Public Profile'}
+                      </button>
+                    </form>
+
+                    {/* Connected Wallet Credentials & Multi-Wallet Switcher */}
+                    <div className="vela-card rounded-3xl p-6 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h3 className="text-base font-extrabold text-slate-900">Connected Stellar Wallet</h3>
+                          <p className="text-xs text-slate-500">
+                            Mode: {session.mode === 'freighter' ? 'Freighter Extension' : 'Testnet Friendbot Wallet'} ·
+                            Live Balance: <strong>{session.balanceXlm.toLocaleString()} XLM</strong>
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleDisconnect}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                        >
+                          <LogOut className="h-3.5 w-3.5" /> Switch Wallet
+                        </button>
+                      </div>
+
+                      <div className="rounded-2xl border border-slate-100 bg-[#F8F9FE] p-3.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                          <span>Public Key (Share to Receive Escrow Payouts)</span>
+                          <button
+                            type="button"
+                            onClick={() => copyText(session.publicKey, 'Public Key')}
+                            className="inline-flex items-center gap-1 text-[#4F46E5] hover:underline"
+                          >
+                            <Copy className="h-3 w-3" /> Copy
+                          </button>
+                        </div>
+                        <div className="font-mono text-xs text-slate-800 break-all">{session.publicKey}</div>
+                      </div>
+
+                      {session.secretKey && (
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-bold text-amber-800">
+                            <span>Testnet Secret Key (Save to re-open this wallet on any device)</span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setRevealSecret((v) => !v)}
+                                className="inline-flex items-center gap-1 hover:underline"
+                              >
+                                {revealSecret ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                                {revealSecret ? 'Hide' : 'Reveal'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => copyText(session.secretKey!, 'Secret Key')}
+                                className="inline-flex items-center gap-1 hover:underline"
+                              >
+                                <Copy className="h-3 w-3" /> Copy
+                              </button>
+                            </div>
+                          </div>
+                          <div className="font-mono text-xs text-amber-950 break-all">
+                            {revealSecret ? session.secretKey : 'S•••••••••••••••••••••••••••••••••••••••••••••••••••••••'}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right: Real Registered Vela Directory */}
+                  <div className="vela-card rounded-3xl p-6 lg:col-span-5 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-base font-extrabold text-slate-900">Vela User Directory</h3>
+                        <p className="text-xs text-slate-500">Real wallets registered on Stellar Testnet</p>
+                      </div>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF0FF] px-2.5 py-1 text-xs font-bold text-[#4F46E5]">
+                        <Users className="h-3.5 w-3.5" /> {profiles.length}
+                      </span>
+                    </div>
+
+                    {profiles.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-slate-200 bg-[#F8F9FE] p-6 text-center text-xs text-slate-500">
+                        No handles claimed yet. Save your profile on the left to be the first verified user in the directory!
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {profiles.map((p) => {
+                          const isMe = p.publicKey === session.publicKey;
+                          return (
+                            <div
+                              key={p.publicKey}
+                              className="flex items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-[#F8F9FE] p-3"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-extrabold text-slate-900 truncate">
+                                  @{p.handle}{' '}
+                                  <span className="font-semibold text-slate-500">· {p.displayName}</span>
+                                </div>
+                                <div className="font-mono text-[10px] text-slate-400">
+                                  {p.role} · {shortKey(p.publicKey, 6, 5)}
+                                </div>
+                              </div>
+                              {isMe ? (
+                                <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 shrink-0">
+                                  You
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSplits([
+                                      { label: p.displayName || `@${p.handle}`, recipient: p.publicKey, bps: 10000 },
+                                    ]);
+                                    setTab('create');
+                                    showToast(`Added @${p.handle} to new atomic split!`);
+                                  }}
+                                  className="rounded-xl bg-white border border-indigo-200 px-3 py-1.5 text-[11px] font-bold text-[#4F46E5] hover:bg-[#EEF0FF] shrink-0"
+                                >
+                                  Pay →
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </main>
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[#ECEEF6] bg-white/95 backdrop-blur-md lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[#ECEEF6] bg-white/95 backdrop-blur-md lg:hidden">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -1317,7 +2028,7 @@ export default function App() {
               }`}
             >
               <Icon className="h-4 w-4" />
-              <span>{item.label.split(' ')[0]}</span>
+              <span>{item.short}</span>
             </button>
           );
         })}

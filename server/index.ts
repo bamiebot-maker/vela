@@ -3,7 +3,7 @@ import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { rpc } from '@stellar/stellar-sdk';
+import { StrKey, rpc } from '@stellar/stellar-sdk';
 import deploymentData from '../src/lib/deployment.json' with { type: 'json' };
 import { getLiveMarketRates } from './rates.js';
 import { velaStore, type VerifiedLedgerEntry } from './store.js';
@@ -15,6 +15,11 @@ const RPC_URL =
 const CONTRACT_ID = process.env.VELA_CONTRACT_ID || deploymentData.contractId;
 
 const sorobanServer = new rpc.Server(RPC_URL);
+
+const stellarPublicKeySchema = z
+  .string()
+  .trim()
+  .refine((v) => StrKey.isValidEd25519PublicKey(v), 'Must be a valid Stellar Ed25519 public key (G...)');
 
 const recordLedgerSchema = z.object({
   dealId: z.number().int().positive(),
@@ -28,6 +33,24 @@ const recordLedgerSchema = z.object({
   amountXlm: z.number().nonnegative().max(100_000_000),
   txHash: z.string().regex(/^[a-fA-F0-9]{64}$/, 'txHash must be a valid 64-char Stellar transaction hash'),
   splitsCount: z.number().int().positive().max(8).optional(),
+  actor: stellarPublicKeySchema.optional(),
+  participants: z.array(stellarPublicKeySchema).max(12).optional(),
+});
+
+const upsertProfileSchema = z.object({
+  publicKey: stellarPublicKeySchema,
+  handle: z
+    .string()
+    .trim()
+    .transform((v) => v.toLowerCase().replace(/^@+/, ''))
+    .refine((v) => /^[a-z0-9_]{3,20}$/.test(v), 'Handle must be 3–20 lowercase letters, numbers, or underscores'),
+  displayName: z
+    .string()
+    .trim()
+    .min(2)
+    .max(60)
+    .refine((v) => !/[<>]/.test(v), 'HTML/script characters are not allowed in display name'),
+  role: z.enum(['Client', 'Freelancer', 'Agency', 'Arbitrator']).default('Client'),
 });
 
 // Simple sliding-window IP rate limiter for write routes (anti-DoS / DB flood guard)
@@ -77,6 +100,7 @@ export function createVelaApp() {
       latestLedger,
       storage: velaStore.storageMode(),
       verifiedTransactions: velaStore.ledger.length,
+      registeredProfiles: velaStore.profiles.length,
       xlmUsd: rates.xlmUsd,
       priceSource: rates.priceSource,
     });
@@ -87,13 +111,63 @@ export function createVelaApp() {
     res.json(rates);
   });
 
-  app.get('/api/ledger', async (_req, res) => {
+  // Public wallet directory so Wallet A can discover Wallet B by @handle for real P2P escrow splits
+  app.get('/api/profiles', async (_req, res) => {
     await velaStore.ensureLoaded();
+    res.json({
+      network: NETWORK,
+      storage: velaStore.storageMode(),
+      profiles: velaStore.profiles,
+    });
+  });
+
+  app.get('/api/profiles/:keyOrHandle', async (req, res) => {
+    await velaStore.ensureLoaded();
+    const raw = String(req.params.keyOrHandle || '').trim();
+    const lower = raw.toLowerCase().replace(/^@+/, '');
+    const profile = velaStore.profiles.find(
+      (p) => p.publicKey === raw || p.handle === lower
+    );
+    if (!profile) {
+      res.status(404).json({ error: 'Profile not found' });
+      return;
+    }
+    res.json({ profile });
+  });
+
+  app.post('/api/profiles', async (req, res) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkRateLimit(ip)) {
+      res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
+      return;
+    }
+    const parsed = upsertProfileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid profile payload', issues: parsed.error.issues });
+      return;
+    }
+    const result = await velaStore.upsertProfile(parsed.data);
+    if (!result.ok) {
+      res.status(409).json({ error: result.conflict });
+      return;
+    }
+    res.status(200).json({ profile: result.profile, profiles: velaStore.profiles });
+  });
+
+  app.get('/api/ledger', async (req, res) => {
+    await velaStore.ensureLoaded();
+    const wallet = typeof req.query.wallet === 'string' ? req.query.wallet.trim() : '';
+    const entries = wallet
+      ? velaStore.ledger.filter(
+          (e) => e.actor === wallet || (Array.isArray(e.participants) && e.participants.includes(wallet))
+        )
+      : velaStore.ledger;
     res.json({
       network: NETWORK,
       contractId: CONTRACT_ID,
       storage: velaStore.storageMode(),
-      entries: velaStore.ledger,
+      wallet: wallet || null,
+      entries,
     });
   });
 
@@ -111,7 +185,7 @@ export function createVelaApp() {
       return;
     }
 
-    const { txHash, dealId, action, label, amountXlm, splitsCount } = parsed.data;
+    const { txHash, dealId, action, label, amountXlm, splitsCount, actor, participants } = parsed.data;
     const normalizedHash = txHash.toLowerCase();
 
     await velaStore.ensureLoaded(true);
@@ -163,6 +237,8 @@ export function createVelaApp() {
       verifiedOnChain: true,
       ledgerSequence,
       splitsCount,
+      actor,
+      participants,
       timestamp: new Date().toISOString(),
     };
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import {
   Contract,
+  Keypair,
   Networks,
   TransactionBuilder,
   nativeToScVal,
@@ -176,7 +177,49 @@ async function run() {
     assert.ok(newTxData.entry.ledgerSequence > 0);
     console.log(`  ✓ 10. Real confirmed Soroban tx verified & persisted (ledger #${newTxData.entry.ledgerSequence})`);
 
-    console.log('\nALL 10 VELA UNIT, ON-CHAIN REALITY & PENETRATION CHECKS PASSED!');
+    // 11. MULTI-WALLET PROFILES: Register Wallet A & Wallet B, block handle hijack (409) & invalid keys (400)
+    const walletA = Keypair.random().publicKey();
+    const walletB = Keypair.random().publicKey();
+
+    const regA = await fetch(`${base}/api/profiles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publicKey: walletA, handle: 'alice_pay', displayName: 'Alice Studio', role: 'Client' }),
+    });
+    assert.equal(regA.status, 200);
+
+    const hijack = await fetch(`${base}/api/profiles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publicKey: walletB, handle: 'alice_pay', displayName: 'Fake Alice', role: 'Client' }),
+    });
+    assert.equal(hijack.status, 409, 'Another wallet MUST NOT hijack an already-claimed @handle');
+
+    const badKey = await fetch(`${base}/api/profiles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publicKey: 'NOT_A_STELLAR_KEY', handle: 'bob_dev', displayName: 'Bob', role: 'Freelancer' }),
+    });
+    assert.equal(badKey.status, 400, 'Invalid Stellar public key MUST be rejected');
+
+    const regB = await fetch(`${base}/api/profiles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publicKey: walletB, handle: 'bob_dev', displayName: 'Bob Engineer', role: 'Freelancer' }),
+    });
+    assert.equal(regB.status, 200);
+    console.log('  ✓ 11. Multi-wallet @handle directory verified (registration, 409 hijack block, 400 bad-key block)');
+
+    // 12. STRICT PER-WALLET LEDGER ISOLATION: Brand-new Wallet B sees 0 entries from deployer Deal #1!
+    const isolatedLedger = await fetch(`${base}/api/ledger?wallet=${encodeURIComponent(walletB)}`).then((r) => r.json());
+    assert.equal(isolatedLedger.entries.length, 0, 'Unrelated Wallet B MUST see 0 ledger entries from other wallets');
+    const clientLedger = await fetch(
+      `${base}/api/ledger?wallet=${encodeURIComponent(deploymentData.sampleAccounts.client)}`
+    ).then((r) => r.json());
+    assert.ok(clientLedger.entries.length >= 3, 'Deal #1 client MUST see its own verified ledger entries');
+    console.log('  ✓ 12. Strict per-wallet ledger isolation verified (Wallet B: 0 leaked entries, Deal #1 client: 3+ entries)');
+
+    console.log('\nALL 12 VELA UNIT, MULTI-WALLET ISOLATION, ON-CHAIN REALITY & PENETRATION CHECKS PASSED!');
   } finally {
     server.close();
   }

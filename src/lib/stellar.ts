@@ -4,6 +4,7 @@ import {
   Contract,
   Keypair,
   Networks,
+  StrKey,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -82,6 +83,25 @@ export interface TxLogEntry {
   txHash: string;
   timestamp: string;
   splitsCount?: number;
+  actor?: string;
+  participants?: string[];
+}
+
+export interface VelaUserProfile {
+  publicKey: string;
+  handle: string;
+  displayName: string;
+  role: 'Client' | 'Freelancer' | 'Agency' | 'Arbitrator';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function isValidStellarPublicKey(addr: string): boolean {
+  try {
+    return StrKey.isValidEd25519PublicKey((addr || '').trim());
+  } catch {
+    return false;
+  }
 }
 
 export function loadTxLog(): TxLogEntry[] {
@@ -91,44 +111,7 @@ export function loadTxLog(): TxLogEntry[] {
   } catch {
     // ignore
   }
-  // Seed initial real on-chain Testnet transactions from deployment.json
-  const txs = deploymentData.transactions;
-  const seeded: TxLogEntry[] = [];
-  if (txs?.releaseMilestone) {
-    seeded.push({
-      id: 'seed-release',
-      dealId: 1,
-      action: 'release_milestone',
-      label: 'Milestone 1 Atomic 3-Way Split (50% / 30% / 20%)',
-      amountXlm: 100,
-      txHash: txs.releaseMilestone,
-      timestamp: deploymentData.deployedAt,
-      splitsCount: 3,
-    });
-  }
-  if (txs?.fundDeal) {
-    seeded.push({
-      id: 'seed-fund',
-      dealId: 1,
-      action: 'fund_deal',
-      label: 'Locked Escrow Vault — Global Product Design Sprint',
-      amountXlm: 250,
-      txHash: txs.fundDeal,
-      timestamp: deploymentData.deployedAt,
-    });
-  }
-  if (txs?.createDeal) {
-    seeded.push({
-      id: 'seed-create',
-      dealId: 1,
-      action: 'create_deal',
-      label: 'Created Escrow Deal #1 on Soroban Testnet',
-      amountXlm: 250,
-      txHash: txs.createDeal,
-      timestamp: deploymentData.deployedAt,
-    });
-  }
-  return seeded;
+  return [];
 }
 
 export function appendTxLog(entry: TxLogEntry): TxLogEntry[] {
@@ -188,6 +171,64 @@ export async function createFundedTestnetWallet(): Promise<VelaWalletSession> {
   return session;
 }
 
+export async function importTestnetSecretWallet(secretKey: string): Promise<VelaWalletSession> {
+  const trimmed = secretKey.trim();
+  let kp: Keypair;
+  try {
+    kp = Keypair.fromSecret(trimmed);
+  } catch {
+    throw new Error('Invalid Stellar secret key. It must start with "S" and be 56 characters.');
+  }
+  let balanceXlm = await fetchHorizonXlmBalance(kp.publicKey());
+  if (balanceXlm === 0 && ACTIVE_NETWORK === 'testnet') {
+    try {
+      await fetch(`https://friendbot.stellar.org?addr=${encodeURIComponent(kp.publicKey())}`);
+      balanceXlm = await fetchHorizonXlmBalance(kp.publicKey());
+    } catch {
+      // keep 0 if friendbot fails
+    }
+  }
+  const session: VelaWalletSession = {
+    publicKey: kp.publicKey(),
+    secretKey: kp.secret(),
+    mode: 'friendbot_testnet',
+    balanceXlm,
+  };
+  saveSession(session);
+  return session;
+}
+
+export async function fetchCloudProfiles(): Promise<VelaUserProfile[]> {
+  try {
+    const res = await fetch('/api/profiles');
+    if (res.ok) {
+      const data = (await res.json()) as { profiles?: VelaUserProfile[] };
+      if (Array.isArray(data.profiles)) return data.profiles;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function saveCloudProfile(input: {
+  publicKey: string;
+  handle: string;
+  displayName: string;
+  role: VelaUserProfile['role'];
+}): Promise<{ profile: VelaUserProfile; profiles: VelaUserProfile[] }> {
+  const res = await fetch('/api/profiles', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = (await res.json()) as { profile?: VelaUserProfile; profiles?: VelaUserProfile[]; error?: string };
+  if (!res.ok || !data.profile) {
+    throw new Error(data.error || 'Failed to save profile');
+  }
+  return { profile: data.profile, profiles: data.profiles || [] };
+}
+
 export async function fetchLiveMarketRates(): Promise<{
   xlmUsd: number;
   fx: Record<string, { symbol: string; perUsd: number; label: string }>;
@@ -231,6 +272,8 @@ export async function persistVerifiedTx(entry: TxLogEntry): Promise<TxLogEntry[]
         amountXlm: entry.amountXlm,
         txHash: entry.txHash,
         splitsCount: entry.splitsCount,
+        actor: entry.actor,
+        participants: entry.participants,
       }),
     });
     if (res.ok) {

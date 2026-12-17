@@ -14,17 +14,38 @@ export interface VerifiedLedgerEntry {
   verifiedOnChain: boolean;
   ledgerSequence?: number;
   splitsCount?: number;
+  actor?: string;
+  participants?: string[];
   timestamp: string;
+}
+
+export interface VelaUserProfile {
+  publicKey: string;
+  handle: string;
+  displayName: string;
+  role: 'Client' | 'Freelancer' | 'Agency' | 'Arbitrator';
+  createdAt: string;
+  updatedAt: string;
 }
 
 interface PersistedVelaState {
   ledger: VerifiedLedgerEntry[];
+  profiles: VelaUserProfile[];
 }
 
 const BLOB_KEY = 'vela-db/ledger.json';
 
 function seedVerifiedDeploymentTransactions(): VerifiedLedgerEntry[] {
   const txs = deploymentData.transactions;
+  const sample = deploymentData.sampleAccounts;
+  const participants = [
+    sample?.client,
+    sample?.arbitrator,
+    sample?.lead,
+    sample?.designer,
+    sample?.reserve,
+  ].filter((x): x is string => Boolean(x));
+
   const out: VerifiedLedgerEntry[] = [];
   if (txs?.releaseMilestone) {
     out.push({
@@ -37,6 +58,8 @@ function seedVerifiedDeploymentTransactions(): VerifiedLedgerEntry[] {
       network: 'testnet',
       verifiedOnChain: true,
       splitsCount: 3,
+      actor: sample?.client,
+      participants,
       timestamp: deploymentData.deployedAt,
     });
   }
@@ -50,6 +73,8 @@ function seedVerifiedDeploymentTransactions(): VerifiedLedgerEntry[] {
       txHash: txs.fundDeal,
       network: 'testnet',
       verifiedOnChain: true,
+      actor: sample?.client,
+      participants,
       timestamp: deploymentData.deployedAt,
     });
   }
@@ -63,6 +88,8 @@ function seedVerifiedDeploymentTransactions(): VerifiedLedgerEntry[] {
       txHash: txs.createDeal,
       network: 'testnet',
       verifiedOnChain: true,
+      actor: sample?.client,
+      participants,
       timestamp: deploymentData.deployedAt,
     });
   }
@@ -71,6 +98,7 @@ function seedVerifiedDeploymentTransactions(): VerifiedLedgerEntry[] {
 
 class VelaStore {
   ledger: VerifiedLedgerEntry[] = seedVerifiedDeploymentTransactions();
+  profiles: VelaUserProfile[] = [];
   private lastLoadMs = 0;
   private localPath: string | null;
 
@@ -102,6 +130,9 @@ class VelaStore {
       if (Array.isArray(raw.ledger) && raw.ledger.length > 0) {
         this.ledger = raw.ledger;
       }
+      if (Array.isArray(raw.profiles)) {
+        this.profiles = raw.profiles;
+      }
     } catch {
       // ignore
     }
@@ -120,6 +151,9 @@ class VelaStore {
           if (Array.isArray(raw.ledger) && raw.ledger.length > 0) {
             this.ledger = raw.ledger;
           }
+          if (Array.isArray(raw.profiles)) {
+            this.profiles = raw.profiles;
+          }
         }
       }
       this.lastLoadMs = Date.now();
@@ -137,8 +171,41 @@ class VelaStore {
     return this.ledger;
   }
 
+  async upsertProfile(input: {
+    publicKey: string;
+    handle: string;
+    displayName: string;
+    role: VelaUserProfile['role'];
+  }): Promise<{ ok: true; profile: VelaUserProfile } | { ok: false; conflict: string }> {
+    await this.ensureLoaded(true);
+    const normalizedHandle = input.handle.toLowerCase().replace(/^@+/, '');
+    const conflict = this.profiles.find(
+      (p) => p.handle === normalizedHandle && p.publicKey !== input.publicKey
+    );
+    if (conflict) {
+      return { ok: false, conflict: `Handle @${normalizedHandle} is already claimed by another wallet.` };
+    }
+    const now = new Date().toISOString();
+    const existingIdx = this.profiles.findIndex((p) => p.publicKey === input.publicKey);
+    const profile: VelaUserProfile = {
+      publicKey: input.publicKey,
+      handle: normalizedHandle,
+      displayName: input.displayName,
+      role: input.role,
+      createdAt: existingIdx >= 0 ? this.profiles[existingIdx].createdAt : now,
+      updatedAt: now,
+    };
+    if (existingIdx >= 0) {
+      this.profiles[existingIdx] = profile;
+    } else {
+      this.profiles = [profile, ...this.profiles].slice(0, 500);
+    }
+    await this.save();
+    return { ok: true, profile };
+  }
+
   async save(): Promise<void> {
-    const payload: PersistedVelaState = { ledger: this.ledger };
+    const payload: PersistedVelaState = { ledger: this.ledger, profiles: this.profiles };
     if (this.hasCloudBlob()) {
       try {
         await put(BLOB_KEY, JSON.stringify(payload), {
@@ -150,7 +217,7 @@ class VelaStore {
         this.lastLoadMs = Date.now();
         return;
       } catch (err) {
-        console.error('Failed to persist Vela ledger to Vercel Blob:', err);
+        console.error('Failed to persist Vela state to Vercel Blob:', err);
       }
     }
     if (this.localPath) {
@@ -165,6 +232,7 @@ class VelaStore {
 
   resetForTest() {
     this.ledger = seedVerifiedDeploymentTransactions();
+    this.profiles = [];
     this.lastLoadMs = 0;
   }
 }
