@@ -1,0 +1,5 @@
+node_modules
+dist
+contracts/vela_escrow/target
+.env
+.env.local

@@ -1,0 +1,48 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  }
+  body {
+    background-color: #f6f7fc;
+    color: #0f172a;
+  }
+}
+
+.vela-card {
+  background: #ffffff;
+  border: 1px solid #eceef6;
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.03);
+}
+
+.vela-gradient {
+  background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+}
+
+.vela-hero-glow {
+  background: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.16) 0%, rgba(246, 247, 252, 0) 68%);
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+
+.animate-float {
+  animation: floatSlow 5.5s ease-in-out infinite;
+}
+
+@keyframes pulseFlow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.flow-beam {
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.15), #5b67f1, #10b981, rgba(99, 102, 241, 0.15));
+  background-size: 200% 100%;
+  animation: pulseFlow 2.6s linear infinite;
+}
