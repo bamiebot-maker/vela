@@ -293,11 +293,19 @@ export async function persistVerifiedTx(entry: TxLogEntry): Promise<TxLogEntry[]
   return appendTxLog(entry);
 }
 
+export function isMobileBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
 export async function connectFreighterWallet(): Promise<VelaWalletSession> {
   const conn = await freighterIsConnected();
   if (!conn?.isConnected) {
+    if (isMobileBrowser()) {
+      throw new Error('MOBILE_FREIGHTER_HANDOFF');
+    }
     throw new Error(
-      'Freighter / Varial browser extension not detected. Install Freighter or click "Instant Testnet Wallet" to run real on-chain Soroban transactions immediately.'
+      'Freighter desktop extension not detected. Install Freighter or click "Create Instant Funded Testnet Wallet" to run real on-chain Soroban transactions immediately.'
     );
   }
   const access = await freighterRequestAccess();

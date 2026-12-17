@@ -40,6 +40,7 @@ import {
 import { VelaLogo } from './components/VelaLogo';
 import { LandingPage } from './components/LandingPage';
 import { ReceiptModal } from './components/ReceiptModal';
+import { PitchDemo } from './components/PitchDemo';
 import {
   VELA_CONTRACT_ID,
   connectFreighterWallet,
@@ -70,7 +71,7 @@ import {
   type VelaWalletSession,
 } from './lib/stellar';
 
-type ViewMode = 'landing' | 'app';
+type ViewMode = 'landing' | 'app' | 'pitch';
 type TabId = 'dashboard' | 'deals' | 'create' | 'ledger' | 'profile';
 
 const TAB_PATHS: Record<TabId, string> = {
@@ -83,6 +84,7 @@ const TAB_PATHS: Record<TabId, string> = {
 
 function readInitialRoute(): { view: ViewMode; tab: TabId } {
   const p = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (p === '/pitch-demo') return { view: 'pitch', tab: 'dashboard' };
   if (p === '/app/deals') return { view: 'app', tab: 'deals' };
   if (p === '/app/create') return { view: 'app', tab: 'create' };
   if (p === '/app/ledger') return { view: 'app', tab: 'ledger' };
@@ -111,7 +113,7 @@ export default function App() {
   const [tab, setTab] = useState<TabId>(initialRoute.tab);
 
   useEffect(() => {
-    const target = view === 'landing' ? '/' : TAB_PATHS[tab];
+    const target = view === 'landing' ? '/' : view === 'pitch' ? '/pitch-demo' : TAB_PATHS[tab];
     if (window.location.pathname !== target) {
       window.history.pushState(null, '', target);
     }
@@ -145,8 +147,9 @@ export default function App() {
   const [dealsScope, setDealsScope] = useState<'mine' | 'all'>('mine');
   const [ledgerScope, setLedgerScope] = useState<'mine' | 'all'>('mine');
 
-  // Wallet Import (S... secret key for seamless multi-wallet testing)
+  // Wallet Import & Mobile Freighter Handoff
   const [showImportForm, setShowImportForm] = useState(false);
+  const [showMobileFreighterGuide, setShowMobileFreighterGuide] = useState(false);
   const [importSecret, setImportSecret] = useState('');
   const [revealSecret, setRevealSecret] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -324,12 +327,19 @@ export default function App() {
     try {
       const s = await connectFreighterWallet();
       setSession(s);
+      setShowMobileFreighterGuide(false);
       setDealsScope('mine');
       setLedgerScope('mine');
       showToast(`Connected Freighter wallet ${shortKey(s.publicKey)}`);
       await refreshChain(s);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Freighter connection failed');
+      if (err instanceof Error && err.message === 'MOBILE_FREIGHTER_HANDOFF') {
+        setShowMobileFreighterGuide(true);
+        // Attempt native Freighter Mobile deep link cleanly
+        window.location.href = `freighter://`;
+      } else {
+        showToast(err instanceof Error ? err.message : 'Freighter connection failed');
+      }
     } finally {
       setBusyAction(null);
     }
@@ -623,6 +633,10 @@ export default function App() {
     })}`;
   }, [fxAmountXlm, fxTarget, xlmUsdRate, fxRates]);
 
+  if (view === 'pitch') {
+    return <PitchDemo onLaunchApp={() => setView('app')} />;
+  }
+
   if (view === 'landing') {
     return <LandingPage onLaunchApp={() => setView('app')} stats={stats} />;
   }
@@ -811,8 +825,8 @@ export default function App() {
         <main className="mx-auto w-full max-w-7xl px-4 sm:px-7 py-6 space-y-6">
           {/* ==================== STRICT WALLET GATE (NO PHANTOM BALANCES!) ==================== */}
           {!session ? (
-            <div className="mx-auto max-w-xl py-8 sm:py-14">
-              <div className="vela-card rounded-3xl p-6 sm:p-9 text-center space-y-6">
+            <div className="mx-auto max-w-xl py-3 sm:py-10">
+              <div className="vela-card rounded-3xl p-5 sm:p-9 text-center space-y-5 sm:space-y-6">
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl vela-gradient text-white shadow-lg shadow-indigo-500/25">
                   <Wallet className="h-7 w-7" />
                 </div>
@@ -849,6 +863,42 @@ export default function App() {
                     <Wallet className="h-4 w-4 text-[#5B67F1]" />
                     {busyAction === 'freighter' ? 'Connecting Freighter…' : 'Connect Freighter Wallet'}
                   </button>
+
+                  {showMobileFreighterGuide && (
+                    <div className="rounded-2xl border border-indigo-200 bg-[#EEF0FF]/80 p-4 text-left space-y-3">
+                      <div className="text-xs font-extrabold text-[#4F46E5]">
+                        Connect Using Freighter Mobile App
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        Mobile Chrome/Safari cannot run browser extensions directly. To sign with your Freighter Mobile
+                        wallet, open Vela inside <strong>Freighter Mobile&apos;s built-in browser</strong> (or tap
+                        Instant Testnet Wallet below to test immediately right here).
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href="freighter://"
+                          className="inline-flex items-center gap-1.5 rounded-xl vela-gradient px-3.5 py-2 text-[11px] font-extrabold text-white"
+                        >
+                          Open Freighter App ↗
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => copyText(window.location.href, 'Vela App Link')}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-[11px] font-bold text-[#4F46E5]"
+                        >
+                          <Copy className="h-3 w-3" /> Copy Link for Freighter Browser
+                        </button>
+                        <a
+                          href="https://www.freighter.app/"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-bold text-slate-600"
+                        >
+                          Get Freighter
+                        </a>
+                      </div>
+                    </div>
+                  )}
 
                   <button
                     type="button"
