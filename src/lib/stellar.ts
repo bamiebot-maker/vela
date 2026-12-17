@@ -430,6 +430,23 @@ export async function raiseDisputeOnChain(session: VelaWalletSession, dealId: nu
   return res.hash;
 }
 
+export async function resolveDisputeOnChain(
+  session: VelaWalletSession,
+  dealId: number,
+  refundClient: boolean
+): Promise<string> {
+  const contract = new Contract(VELA_CONTRACT_ID);
+  const res = await signAndSend(
+    session,
+    contract.call(
+      'resolve_dispute',
+      nativeToScVal(BigInt(dealId), { type: 'u64' }),
+      nativeToScVal(refundClient, { type: 'bool' })
+    )
+  );
+  return res.hash;
+}
+
 export function shortKey(k: string, head = 6, tail = 5): string {
   if (!k || k.length <= head + tail + 3) return k;
   return `${k.slice(0, head)}…${k.slice(-tail)}`;

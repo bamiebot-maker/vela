@@ -51,6 +51,7 @@ import {
   loadTxLog,
   raiseDisputeOnChain,
   releaseMilestoneOnChain,
+  resolveDisputeOnChain,
   saveSession,
   shortKey,
   type DealModel,
@@ -61,6 +62,22 @@ import {
 
 type ViewMode = 'landing' | 'app';
 type TabId = 'dashboard' | 'deals' | 'create' | 'ledger';
+
+const TAB_PATHS: Record<TabId, string> = {
+  dashboard: '/app',
+  deals: '/app/deals',
+  create: '/app/create',
+  ledger: '/app/ledger',
+};
+
+function readInitialRoute(): { view: ViewMode; tab: TabId } {
+  const p = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (p === '/app/deals') return { view: 'app', tab: 'deals' };
+  if (p === '/app/create') return { view: 'app', tab: 'create' };
+  if (p === '/app/ledger') return { view: 'app', tab: 'ledger' };
+  if (p === '/app') return { view: 'app', tab: 'dashboard' };
+  return { view: 'landing', tab: 'dashboard' };
+}
 
 const XLM_USD_RATE = 0.28;
 const FX_RATES: Record<string, { symbol: string; perUsd: number; label: string }> = {
@@ -82,8 +99,26 @@ const CHART_SERIES = [
 ];
 
 export default function App() {
-  const [view, setView] = useState<ViewMode>('landing');
-  const [tab, setTab] = useState<TabId>('dashboard');
+  const initialRoute = useMemo(() => readInitialRoute(), []);
+  const [view, setView] = useState<ViewMode>(initialRoute.view);
+  const [tab, setTab] = useState<TabId>(initialRoute.tab);
+
+  useEffect(() => {
+    const target = view === 'landing' ? '/' : TAB_PATHS[tab];
+    if (window.location.pathname !== target) {
+      window.history.pushState(null, '', target);
+    }
+  }, [view, tab]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const next = readInitialRoute();
+      setView(next.view);
+      setTab(next.tab);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [session, setSession] = useState<VelaWalletSession | null>(() => loadSavedSession());
   const [deals, setDeals] = useState<DealModel[]>([]);
   const [stats, setStats] = useState({ dealsCount: 1, totalVolumeXlm: 250, totalSplitsExecuted: 3 });
@@ -314,6 +349,37 @@ export default function App() {
       await refreshChain();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Dispute call failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResolveDispute = async (deal: DealModel, refundClient: boolean) => {
+    if (!session) return;
+    setBusyAction(`res-${deal.id}-${refundClient ? 'ref' : 'pay'}`);
+    try {
+      const hash = await resolveDisputeOnChain(session, deal.id, refundClient);
+      setTxLog(
+        appendTxLog({
+          id: `tx-${Date.now()}`,
+          dealId: deal.id,
+          action: 'resolve_dispute',
+          label: refundClient
+            ? `Arbitrator Refunded Remaining Escrow on Deal #${deal.id}`
+            : `Arbitrator Released Remaining Waterfall on Deal #${deal.id}`,
+          amountXlm: deal.totalAmountXlm - deal.releasedAmountXlm,
+          txHash: hash,
+          timestamp: new Date().toISOString(),
+        })
+      );
+      showToast(
+        refundClient
+          ? `Arbitrator refunded remaining balance on Deal #${deal.id}!`
+          : `Arbitrator split remaining balance across the waterfall on Deal #${deal.id}!`
+      );
+      await refreshChain();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Arbitrator resolution failed (only arbitrator can resolve)');
     } finally {
       setBusyAction(null);
     }
@@ -910,6 +976,29 @@ export default function App() {
                                 <AlertTriangle className="h-3.5 w-3.5" /> Freeze Remaining Funds (Dispute)
                               </button>
                             )}
+
+                            {deal.status === 'Disputed' &&
+                              session &&
+                              session.publicKey.toLowerCase() === deal.arbitrator.toLowerCase() && (
+                                <div className="flex flex-wrap gap-2 pt-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResolveDispute(deal, true)}
+                                    disabled={busyAction === `res-${deal.id}-ref`}
+                                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition"
+                                  >
+                                    {busyAction === `res-${deal.id}-ref` ? 'Refunding…' : 'Arbitrator: Refund Client'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResolveDispute(deal, false)}
+                                    disabled={busyAction === `res-${deal.id}-pay`}
+                                    className="rounded-xl vela-gradient px-3.5 py-2 text-xs font-bold text-white hover:opacity-95 transition"
+                                  >
+                                    {busyAction === `res-${deal.id}-pay` ? 'Splitting…' : 'Arbitrator: Split to Team'}
+                                  </button>
+                                </div>
+                              )}
                           </div>
 
                           {/* Atomic Split Waterfall */}
@@ -1030,18 +1119,38 @@ export default function App() {
 
               {/* Right Column: Atomic Waterfall Builder */}
               <div className="vela-card rounded-3xl p-6 lg:col-span-5 space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div>
                     <h2 className="text-lg font-extrabold text-slate-900">2. Atomic Split</h2>
                     <p className="text-xs text-slate-500">Must total 100% (10,000 BPS)</p>
                   </div>
-                  <span
-                    className={`rounded-full px-3 py-1 font-mono text-xs font-extrabold ${
-                      totalBps === 10000 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-                    }`}
-                  >
-                    {(totalBps / 100).toFixed(0)}% / 100%
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {splits.length < 8 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSplits((prev) => [
+                            ...prev,
+                            {
+                              label: `Member ${prev.length + 1}`,
+                              recipient: Keypair.random().publicKey(),
+                              bps: 0,
+                            },
+                          ])
+                        }
+                        className="text-xs font-bold text-[#5B67F1] hover:underline"
+                      >
+                        + Add
+                      </button>
+                    )}
+                    <span
+                      className={`rounded-full px-3 py-1 font-mono text-xs font-extrabold ${
+                        totalBps === 10000 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                      }`}
+                    >
+                      {(totalBps / 100).toFixed(0)}% / 100%
+                    </span>
+                  </div>
                 </div>
 
                 <div className="space-y-3">
