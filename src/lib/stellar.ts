@@ -10,12 +10,28 @@ import {
   scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
+import {
+  isConnected as freighterIsConnected,
+  requestAccess as freighterRequestAccess,
+  signTransaction as freighterSignTransaction,
+} from '@stellar/freighter-api';
 import deploymentData from './deployment.json';
 
-export const STELLAR_TESTNET_RPC = deploymentData.rpcUrl || 'https://soroban-testnet.stellar.org';
-export const VELA_CONTRACT_ID = deploymentData.contractId;
+export const ACTIVE_NETWORK =
+  import.meta.env.VITE_STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
+export const NETWORK_PASSPHRASE =
+  ACTIVE_NETWORK === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
+export const STELLAR_TESTNET_RPC =
+  import.meta.env.VITE_SOROBAN_RPC_URL ||
+  (ACTIVE_NETWORK === 'mainnet'
+    ? 'https://mainnet.sorobanrpc.com'
+    : deploymentData.rpcUrl || 'https://soroban-testnet.stellar.org');
+export const VELA_CONTRACT_ID =
+  import.meta.env.VITE_VELA_CONTRACT_ID || deploymentData.contractId;
 export const NATIVE_XLM_SAC =
-  deploymentData.nativeXlmSac || Asset.native().contractId(Networks.TESTNET);
+  deploymentData.nativeXlmSac || Asset.native().contractId(NETWORK_PASSPHRASE);
+export const CIRCLE_USDC_TESTNET_SAC =
+  'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
 
 export const sorobanRpc = new rpc.Server(STELLAR_TESTNET_RPC);
 
@@ -172,27 +188,82 @@ export async function createFundedTestnetWallet(): Promise<VelaWalletSession> {
   return session;
 }
 
+export async function fetchLiveMarketRates(): Promise<{
+  xlmUsd: number;
+  fx: Record<string, { symbol: string; perUsd: number; label: string }>;
+  priceSource: string;
+  updatedAt: string;
+}> {
+  const res = await fetch('/api/rates');
+  if (!res.ok) throw new Error('Failed to load live market rates');
+  return res.json();
+}
+
+export async function fetchCloudLedger(): Promise<TxLogEntry[]> {
+  try {
+    const res = await fetch('/api/ledger');
+    if (res.ok) {
+      const data = (await res.json()) as { entries?: TxLogEntry[] };
+      if (Array.isArray(data.entries)) {
+        try {
+          localStorage.setItem(TX_LOG_KEY, JSON.stringify(data.entries));
+        } catch {
+          // ignore
+        }
+        return data.entries;
+      }
+    }
+  } catch {
+    // fallback to local cache if offline
+  }
+  return loadTxLog();
+}
+
+export async function persistVerifiedTx(entry: TxLogEntry): Promise<TxLogEntry[]> {
+  try {
+    const res = await fetch('/api/ledger', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        dealId: entry.dealId,
+        action: entry.action,
+        label: entry.label,
+        amountXlm: entry.amountXlm,
+        txHash: entry.txHash,
+        splitsCount: entry.splitsCount,
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { entries?: TxLogEntry[] };
+      if (Array.isArray(data.entries)) {
+        try {
+          localStorage.setItem(TX_LOG_KEY, JSON.stringify(data.entries));
+        } catch {
+          // ignore
+        }
+        return data.entries;
+      }
+    }
+  } catch {
+    // fallback
+  }
+  return appendTxLog(entry);
+}
+
 export async function connectFreighterWallet(): Promise<VelaWalletSession> {
-  const win = window as unknown as {
-    freighterApi?: {
-      isConnected: () => Promise<boolean>;
-      requestAccess: () => Promise<{ address?: string; error?: string } | string>;
-      getAddress?: () => Promise<{ address?: string }>;
-    };
-  };
-  if (!win.freighterApi) {
+  const conn = await freighterIsConnected();
+  if (!conn?.isConnected) {
     throw new Error(
-      'Freighter / Varial wallet extension not detected. Use "Instant Testnet Wallet (Friendbot)" to test live on-chain Soroban transactions immediately!'
+      'Freighter / Varial browser extension not detected. Install Freighter or click "Instant Testnet Wallet" to run real on-chain Soroban transactions immediately.'
     );
   }
-  const access = await win.freighterApi.requestAccess();
-  const address = typeof access === 'string' ? access : access?.address;
-  if (!address) {
-    throw new Error('Freighter access was declined.');
+  const access = await freighterRequestAccess();
+  if (access?.error || !access?.address) {
+    throw new Error(access?.error || 'Freighter wallet access was declined.');
   }
-  const balanceXlm = await fetchHorizonXlmBalance(address);
+  const balanceXlm = await fetchHorizonXlmBalance(access.address);
   const session: VelaWalletSession = {
-    publicKey: address,
+    publicKey: access.address,
     mode: 'freighter',
     balanceXlm,
   };
@@ -316,18 +387,13 @@ async function signAndSend(session: VelaWalletSession, operation: xdr.Operation)
   if (session.mode === 'friendbot_testnet' && session.secretKey) {
     prepared.sign(Keypair.fromSecret(session.secretKey));
   } else {
-    const win = window as unknown as {
-      freighterApi?: {
-        signTransaction: (xdrStr: string, opts: { networkPassphrase: string }) => Promise<{ signedTxXdr?: string } | string>;
-      };
-    };
-    if (!win.freighterApi) throw new Error('Freighter wallet not available.');
-    const signed = await win.freighterApi.signTransaction(prepared.toXDR(), {
-      networkPassphrase: Networks.TESTNET,
+    const signed = await freighterSignTransaction(prepared.toXDR(), {
+      networkPassphrase: NETWORK_PASSPHRASE,
     });
-    const signedXdr = typeof signed === 'string' ? signed : signed?.signedTxXdr;
-    if (!signedXdr) throw new Error('Transaction signature cancelled.');
-    signedTx = TransactionBuilder.fromXDR(signedXdr, Networks.TESTNET);
+    if (signed?.error || !signed?.signedTxXdr) {
+      throw new Error(signed?.error || 'Transaction signature cancelled in Freighter.');
+    }
+    signedTx = TransactionBuilder.fromXDR(signed.signedTxXdr, NETWORK_PASSPHRASE);
   }
 
   const sent = await sorobanRpc.sendTransaction(signedTx);

@@ -37,7 +37,6 @@ import { LandingPage } from './components/LandingPage';
 import { ReceiptModal } from './components/ReceiptModal';
 import {
   VELA_CONTRACT_ID,
-  appendTxLog,
   connectFreighterWallet,
   createDealOnChain,
   createFundedTestnetWallet,
@@ -45,10 +44,13 @@ import {
   explorerContractUrl,
   explorerTxUrl,
   fetchAllOnChainDeals,
+  fetchCloudLedger,
   fetchHorizonXlmBalance,
+  fetchLiveMarketRates,
   fundDealOnChain,
   loadSavedSession,
   loadTxLog,
+  persistVerifiedTx,
   raiseDisputeOnChain,
   releaseMilestoneOnChain,
   resolveDisputeOnChain,
@@ -79,24 +81,13 @@ function readInitialRoute(): { view: ViewMode; tab: TabId } {
   return { view: 'landing', tab: 'dashboard' };
 }
 
-const XLM_USD_RATE = 0.28;
-const FX_RATES: Record<string, { symbol: string; perUsd: number; label: string }> = {
+const FALLBACK_FX: Record<string, { symbol: string; perUsd: number; label: string }> = {
   USD: { symbol: '$', perUsd: 1, label: 'US Dollar' },
   EUR: { symbol: '€', perUsd: 0.92, label: 'Euro' },
   GBP: { symbol: '£', perUsd: 0.78, label: 'British Pound' },
   NGN: { symbol: '₦', perUsd: 1580, label: 'Nigerian Naira' },
   KES: { symbol: 'KSh ', perUsd: 129, label: 'Kenyan Shilling' },
 };
-
-const CHART_SERIES = [
-  { date: 'Day 1', volume: 120 },
-  { date: 'Day 2', volume: 210 },
-  { date: 'Day 3', volume: 340 },
-  { date: 'Day 4', volume: 490 },
-  { date: 'Day 5', volume: 680 },
-  { date: 'Day 6', volume: 910 },
-  { date: 'Today', volume: 1250 },
-];
 
 export default function App() {
   const initialRoute = useMemo(() => readInitialRoute(), []);
@@ -128,6 +119,9 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeReceipt, setActiveReceipt] = useState<TxLogEntry | null>(null);
+  const [xlmUsdRate, setXlmUsdRate] = useState(0.28);
+  const [fxRates, setFxRates] = useState(FALLBACK_FX);
+  const [priceSource, setPriceSource] = useState('loading');
 
   // Quick Global FX widget (matches reference UI right card)
   const [fxAmountXlm, setFxAmountXlm] = useState('250');
@@ -191,6 +185,16 @@ export default function App() {
         setDeals(data.deals);
       })
       .catch(() => {});
+    fetchCloudLedger()
+      .then((entries) => setTxLog(entries))
+      .catch(() => {});
+    fetchLiveMarketRates()
+      .then((r) => {
+        setXlmUsdRate(r.xlmUsd);
+        setFxRates(r.fx);
+        setPriceSource(r.priceSource);
+      })
+      .catch(() => setPriceSource('cached_fallback'));
   }, []);
 
   const handleInstantWallet = async () => {
@@ -252,7 +256,7 @@ export default function App() {
           amountXlm: Number(m.amountXlm),
         })),
       });
-      const nextLog = appendTxLog({
+      const nextLog = await persistVerifiedTx({
         id: `tx-${Date.now()}`,
         dealId: res.dealId,
         action: 'create_deal',
@@ -280,7 +284,7 @@ export default function App() {
     setBusyAction(`fund-${deal.id}`);
     try {
       const hash = await fundDealOnChain(session, deal.id);
-      const nextLog = appendTxLog({
+      const nextLog = await persistVerifiedTx({
         id: `tx-${Date.now()}`,
         dealId: deal.id,
         action: 'fund_deal',
@@ -318,7 +322,7 @@ export default function App() {
         timestamp: new Date().toISOString(),
         splitsCount: deal.splits.length,
       };
-      setTxLog(appendTxLog(entry));
+      setTxLog(await persistVerifiedTx(entry));
       setActiveReceipt(entry);
       showToast(`Atomically split ${ms.amountXlm} XLM across ${deal.splits.length} recipients in 5 seconds!`);
       await refreshChain();
@@ -335,7 +339,7 @@ export default function App() {
     try {
       const hash = await raiseDisputeOnChain(session, deal.id);
       setTxLog(
-        appendTxLog({
+        await persistVerifiedTx({
           id: `tx-${Date.now()}`,
           dealId: deal.id,
           action: 'raise_dispute',
@@ -360,7 +364,7 @@ export default function App() {
     try {
       const hash = await resolveDisputeOnChain(session, deal.id, refundClient);
       setTxLog(
-        appendTxLog({
+        await persistVerifiedTx({
           id: `tx-${Date.now()}`,
           dealId: deal.id,
           action: 'resolve_dispute',
@@ -409,14 +413,32 @@ export default function App() {
     [deals]
   );
 
+  // 100% REAL chart computed directly from verified on-chain Soroban transactions (zero mock data!)
+  const realChartSeries = useMemo(() => {
+    const ordered = [...txLog].reverse();
+    if (ordered.length === 0) {
+      return [{ date: 'Genesis', volume: 0 }];
+    }
+    let running = 0;
+    return ordered.map((entry, idx) => {
+      if (entry.action === 'fund_deal' || entry.action === 'release_milestone') {
+        running += entry.amountXlm;
+      }
+      return {
+        date: `Tx #${idx + 1}`,
+        volume: Number(running.toFixed(2)),
+      };
+    });
+  }, [txLog]);
+
   const fxConverted = useMemo(() => {
     const amt = Number(fxAmountXlm || 0);
-    const usd = amt * XLM_USD_RATE;
-    const target = FX_RATES[fxTarget];
+    const usd = amt * xlmUsdRate;
+    const target = fxRates[fxTarget] || FALLBACK_FX.EUR;
     return `${target.symbol}${(usd * target.perUsd).toLocaleString(undefined, {
       maximumFractionDigits: fxTarget === 'NGN' || fxTarget === 'KES' ? 0 : 2,
     })}`;
-  }, [fxAmountXlm, fxTarget]);
+  }, [fxAmountXlm, fxTarget, xlmUsdRate, fxRates]);
 
   if (view === 'landing') {
     return <LandingPage onLaunchApp={() => setView('app')} stats={stats} />;
@@ -590,7 +612,7 @@ export default function App() {
                     {totalLockedXlm.toLocaleString()} XLM
                   </div>
                   <div className="mt-1 text-[11px] font-semibold text-emerald-600">
-                    ≈ ${(totalLockedXlm * XLM_USD_RATE).toFixed(2)} USD secured on-chain
+                    ≈ ${(totalLockedXlm * xlmUsdRate).toFixed(2)} USD secured on-chain
                   </div>
                 </div>
 
@@ -648,7 +670,7 @@ export default function App() {
                   </div>
                   <div className="h-56 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={CHART_SERIES}>
+                      <AreaChart data={realChartSeries}>
                         <defs>
                           <linearGradient id="velaArea" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="5%" stopColor="#5B67F1" stopOpacity={0.28} />
@@ -675,7 +697,9 @@ export default function App() {
                 <div className="vela-card rounded-2xl p-5 lg:col-span-5 flex flex-col justify-between gap-4 min-w-0">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-extrabold text-slate-900">Global Payout Estimator</h2>
-                    <span className="text-[11px] font-bold text-emerald-600">● Live Rates</span>
+                    <span className="text-[11px] font-bold text-emerald-600">
+                      ● {priceSource === 'live_market_oracle' ? `Live 1 XLM = $${xlmUsdRate}` : `1 XLM = $${xlmUsdRate}`}
+                    </span>
                   </div>
 
                   <div className="space-y-3">
@@ -709,7 +733,7 @@ export default function App() {
                           onChange={(e) => setFxTarget(e.target.value as typeof fxTarget)}
                           className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-xs font-extrabold text-slate-800 focus:outline-none"
                         >
-                          {Object.entries(FX_RATES).map(([code, meta]) => (
+                          {Object.entries(fxRates).map(([code, meta]) => (
                             <option key={code} value={code}>
                               {code} — {meta.label}
                             </option>
@@ -939,7 +963,7 @@ export default function App() {
                                 <div>
                                   <div className="text-sm font-bold text-slate-900">{m.title}</div>
                                   <div className="font-mono text-xs font-semibold text-[#5B67F1]">
-                                    {m.amountXlm} XLM (≈ ${(m.amountXlm * XLM_USD_RATE).toFixed(2)})
+                                    {m.amountXlm} XLM (≈ ${(m.amountXlm * xlmUsdRate).toFixed(2)})
                                   </div>
                                 </div>
                                 {m.released ? (
@@ -1306,7 +1330,7 @@ export default function App() {
       <ReceiptModal
         tx={activeReceipt}
         deal={receiptDeal}
-        xlmUsdRate={XLM_USD_RATE}
+        xlmUsdRate={xlmUsdRate}
         onClose={() => setActiveReceipt(null)}
       />
     </div>

@@ -3,3 +3,6 @@ dist
 contracts/vela_escrow/target
 .env
 .env.local
+
+.vercel
+.env*

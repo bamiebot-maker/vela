@@ -1,0 +1,37 @@
+name: Vela CI — Soroban WASM, TypeScript Build & On-Chain E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust & wasm32v1-none target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+
+      - name: Build Rust Soroban Contract (release WASM)
+        run: cargo build --manifest-path contracts/vela_escrow/Cargo.toml --target wasm32v1-none --release
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: TypeScript check & Vite production build
+        run: npm run build
+
+      - name: Run Production API & On-Chain Soroban E2E Suite
+        run: npm test
