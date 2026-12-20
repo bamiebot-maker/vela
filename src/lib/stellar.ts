@@ -2,8 +2,11 @@ import {
   Address,
   Asset,
   Contract,
+  Horizon,
   Keypair,
+  Memo,
   Networks,
+  Operation,
   StrKey,
   TransactionBuilder,
   nativeToScVal,
@@ -12,6 +15,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import {
+  getNetwork as freighterGetNetwork,
   isConnected as freighterIsConnected,
   requestAccess as freighterRequestAccess,
   signTransaction as freighterSignTransaction,
@@ -22,6 +26,11 @@ export const ACTIVE_NETWORK =
   import.meta.env.VITE_STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
 export const NETWORK_PASSPHRASE =
   ACTIVE_NETWORK === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
+export const HORIZON_URL =
+  ACTIVE_NETWORK === 'mainnet'
+    ? 'https://horizon.stellar.org'
+    : 'https://horizon-testnet.stellar.org';
+export const horizonServer = new Horizon.Server(HORIZON_URL);
 export const STELLAR_TESTNET_RPC =
   import.meta.env.VITE_SOROBAN_RPC_URL ||
   (ACTIVE_NETWORK === 'mainnet'
@@ -77,7 +86,7 @@ const TX_LOG_KEY = 'vela_stellar_tx_log_v1';
 export interface TxLogEntry {
   id: string;
   dealId: number;
-  action: 'create_deal' | 'fund_deal' | 'release_milestone' | 'raise_dispute' | 'resolve_dispute';
+  action: 'create_deal' | 'fund_deal' | 'release_milestone' | 'raise_dispute' | 'resolve_dispute' | 'instant_split';
   label: string;
   amountXlm: number;
   txHash: string;
@@ -152,6 +161,126 @@ export async function fetchHorizonXlmBalance(publicKey: string): Promise<number>
   } catch {
     return 0;
   }
+}
+
+export async function fundConnectedTestnetWallet(publicKey: string): Promise<number> {
+  if (ACTIVE_NETWORK !== 'testnet') {
+    throw new Error('Friendbot faucet is only available on Stellar Testnet.');
+  }
+  if (!isValidStellarPublicKey(publicKey)) {
+    throw new Error('Connect a valid Stellar wallet first before requesting Testnet XLM.');
+  }
+  const res = await fetch(`https://friendbot.stellar.org?addr=${encodeURIComponent(publicKey)}`);
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    if (body.includes('createAccountAlreadyExist')) {
+      throw new Error('This connected Testnet wallet was already funded by Friendbot.');
+    }
+    throw new Error('Stellar Friendbot could not fund this wallet right now. Try again shortly.');
+  }
+  return fetchHorizonXlmBalance(publicKey);
+}
+
+/**
+ * Executes a real native Stellar multi-operation payment (1 to N recipients)
+ * directly to each recipient's real Stellar wallet (Freighter, Lobstr, Albedo, etc.).
+ * Automatically uses `createAccount` if a recipient wallet is brand-new/unfunded (>= 1 XLM).
+ */
+export async function sendInstantSplitOnChain(
+  session: VelaWalletSession,
+  params: {
+    memo?: string;
+    recipients: Array<{ label: string; recipient: string; amountXlm: number }>;
+  }
+): Promise<{ txHash: string; totalXlm: number }> {
+  if (!session?.publicKey) {
+    throw new Error('Connect your Stellar wallet first.');
+  }
+  if (!params.recipients.length) {
+    throw new Error('Add at least one recipient.');
+  }
+
+  let sourceAccount;
+  try {
+    sourceAccount = await horizonServer.loadAccount(session.publicKey);
+  } catch {
+    throw new Error(
+      'Your connected Stellar Testnet wallet is unfunded (0 XLM). Click "Fund Connected Wallet (10,000 Testnet XLM)" first.'
+    );
+  }
+
+  const fee = await horizonServer.fetchBaseFee();
+  const builder = new TransactionBuilder(sourceAccount, {
+    fee: String(Math.max(fee, 1000)),
+    networkPassphrase: NETWORK_PASSPHRASE,
+  });
+
+  if (params.memo && params.memo.trim()) {
+    builder.addMemo(Memo.text(params.memo.trim().slice(0, 28)));
+  }
+
+  let totalXlm = 0;
+  for (const r of params.recipients) {
+    const dest = r.recipient.trim();
+    if (!isValidStellarPublicKey(dest)) {
+      throw new Error(`Invalid Stellar address for "${r.label || dest}".`);
+    }
+    if (!Number.isFinite(r.amountXlm) || r.amountXlm <= 0) {
+      throw new Error(`Amount for "${r.label || dest}" must be greater than 0 XLM.`);
+    }
+    const amtStr = r.amountXlm.toFixed(7);
+    totalXlm += r.amountXlm;
+
+    let exists = true;
+    try {
+      await horizonServer.loadAccount(dest);
+    } catch {
+      exists = false;
+    }
+
+    if (exists) {
+      builder.addOperation(
+        Operation.payment({
+          destination: dest,
+          asset: Asset.native(),
+          amount: amtStr,
+        })
+      );
+    } else {
+      if (r.amountXlm < 1) {
+        throw new Error(
+          `Recipient "${r.label || dest.slice(0, 6)}" is an unfunded Stellar account — send at least 1 XLM to activate their wallet.`
+        );
+      }
+      builder.addOperation(
+        Operation.createAccount({
+          destination: dest,
+          startingBalance: amtStr,
+        })
+      );
+    }
+  }
+
+  const tx = builder.setTimeout(60).build();
+  let signedTx: ReturnType<typeof TransactionBuilder.fromXDR> = tx;
+
+  if (session.mode === 'friendbot_testnet' && session.secretKey) {
+    tx.sign(Keypair.fromSecret(session.secretKey));
+  } else {
+    const signed = await freighterSignTransaction(tx.toXDR(), {
+      networkPassphrase: NETWORK_PASSPHRASE,
+    });
+    if (signed?.error || !signed?.signedTxXdr) {
+      throw new Error(signed?.error || 'Transaction signature cancelled in Freighter.');
+    }
+    signedTx = TransactionBuilder.fromXDR(signed.signedTxXdr, NETWORK_PASSPHRASE);
+  }
+
+  const result = await horizonServer.submitTransaction(signedTx);
+  return {
+    txHash: result.hash,
+    totalXlm: Number(totalXlm.toFixed(2)),
+  };
 }
 
 export async function createFundedTestnetWallet(): Promise<VelaWalletSession> {
@@ -305,7 +434,13 @@ export async function connectFreighterWallet(): Promise<VelaWalletSession> {
       throw new Error('MOBILE_FREIGHTER_HANDOFF');
     }
     throw new Error(
-      'Freighter desktop extension not detected. Install Freighter or click "Create Instant Funded Testnet Wallet" to run real on-chain Soroban transactions immediately.'
+      'Freighter extension not detected. Install Freighter (freighter.app) or import an existing Stellar Testnet secret key (S...) below.'
+    );
+  }
+  const net = await freighterGetNetwork().catch(() => null);
+  if (ACTIVE_NETWORK === 'testnet' && net?.network && net.network.toUpperCase() === 'PUBLIC') {
+    throw new Error(
+      'Your Freighter wallet is currently on Stellar Mainnet. Open Freighter → switch network to TESTNET, then click Connect again.'
     );
   }
   const access = await freighterRequestAccess();

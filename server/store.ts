@@ -6,7 +6,7 @@ import deploymentData from '../src/lib/deployment.json' with { type: 'json' };
 export interface VerifiedLedgerEntry {
   id: string;
   dealId: number;
-  action: 'create_deal' | 'fund_deal' | 'release_milestone' | 'raise_dispute' | 'resolve_dispute';
+  action: 'create_deal' | 'fund_deal' | 'release_milestone' | 'raise_dispute' | 'resolve_dispute' | 'instant_split';
   label: string;
   amountXlm: number;
   txHash: string;

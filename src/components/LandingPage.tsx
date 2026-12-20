@@ -6,8 +6,11 @@ import {
   GitBranch,
   Globe2,
   Lock,
+  Moon,
+  Send,
   ShieldCheck,
   Sparkles,
+  Sun,
   Zap,
 } from 'lucide-react';
 import { VelaLogo } from './VelaLogo';
@@ -16,9 +19,16 @@ import { explorerContractUrl, shortKey, VELA_CONTRACT_ID } from '../lib/stellar'
 interface LandingPageProps {
   onLaunchApp: () => void;
   stats: { dealsCount: number; totalVolumeXlm: number; totalSplitsExecuted: number };
+  darkMode?: boolean;
+  onToggleDarkMode?: () => void;
 }
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp, stats }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({
+  onLaunchApp,
+  stats,
+  darkMode = false,
+  onToggleDarkMode,
+}) => {
   const [simAmount, setSimAmount] = useState(5000);
   const splits = [
     { label: 'Lead Engineer', pct: 50, color: 'bg-[#5B67F1]', loc: 'Lagos · NGN' },
@@ -48,13 +58,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp, stats }) 
               Soroban Contract <ExternalLink className="h-3.5 w-3.5" />
             </a>
           </nav>
-          <button
-            type="button"
-            onClick={onLaunchApp}
-            className="inline-flex items-center gap-2 rounded-xl vela-gradient px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-indigo-500/20 hover:opacity-95 transition"
-          >
-            Open Vela App <ArrowRight className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2.5">
+            {onToggleDarkMode && (
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:border-indigo-300 transition"
+                title={darkMode ? 'Light mode' : 'Dark mode'}
+              >
+                {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onLaunchApp}
+              className="inline-flex items-center gap-2 rounded-xl vela-gradient px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-indigo-500/20 hover:opacity-95 transition"
+            >
+              Open Vela App <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -68,19 +91,41 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onLaunchApp, stats }) 
                 Live on Stellar Soroban Testnet · Full Orbit 2026
               </div>
 
-              <h1 className="text-4xl sm:text-5xl lg:text-[3.4rem] font-extrabold leading-[1.08] tracking-tight text-slate-900">
-                Milestone escrow that{' '}
+              <h1 className="text-4xl sm:text-5xl lg:text-[3.3rem] font-extrabold leading-[1.08] tracking-tight text-slate-900">
+                Split &amp; send any payment on Stellar —{' '}
                 <span className="bg-gradient-to-r from-[#5B67F1] to-[#4338CA] bg-clip-text text-transparent">
-                  splits every payout
+                  straight to every wallet
                 </span>{' '}
                 in 5 seconds.
               </h1>
 
               <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
-                Lock client funds in a non-custodial Soroban vault. The moment a milestone is approved,{' '}
-                <strong className="text-slate-900">Vela</strong> atomically settles your entire team, suppliers, and
-                dollar reserves in one single Stellar transaction — zero manual payroll, zero middleman risk.
+                <strong className="text-slate-900">Vela</strong> is a programmable payment-split and escrow app built on
+                Stellar. Send an <strong className="text-slate-900">Instant Split</strong> straight to friends&apos; or
+                teammates&apos; Freighter wallets in 1 click, or lock project funds in a{' '}
+                <strong className="text-slate-900">Soroban Milestone Escrow</strong> that auto-splits payouts the second
+                work is approved.
               </p>
+
+              {/* Two Crystal-Clear Modes */}
+              <div className="grid sm:grid-cols-2 gap-3 pt-1">
+                <div className="vela-card rounded-2xl p-4">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#5B67F1]">
+                    <Send className="h-3.5 w-3.5" /> 1. Instant Split (5s)
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                    Split rent, creator revenue, or group bills across 2–10 wallets in one real Stellar transaction.
+                  </p>
+                </div>
+                <div className="vela-card rounded-2xl p-4">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-600">
+                    <Lock className="h-3.5 w-3.5" /> 2. Milestone Escrow
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                    Lock client XLM in Soroban. One approval releases everyone&apos;s exact % share atomically.
+                  </p>
+                </div>
+              </div>
 
               <div className="flex flex-wrap items-center gap-3.5 pt-1">
                 <button

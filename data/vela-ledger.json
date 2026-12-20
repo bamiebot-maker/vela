@@ -1,0 +1,92 @@
+{
+  "ledger": [
+    {
+      "id": "tx-3241fb30cb",
+      "dealId": 1,
+      "action": "create_deal",
+      "label": "Verified Soroban Contract Deployment",
+      "amountXlm": 0,
+      "txHash": "3241fb30cb3b73725755d5f4161834e5c26b4fe4f1ebe1a524f9aada16d16275",
+      "network": "testnet",
+      "verifiedOnChain": true,
+      "ledgerSequence": 6296740,
+      "timestamp": "2026-12-17T19:22:12.957Z"
+    },
+    {
+      "id": "tx-5a8b4c6ebd",
+      "dealId": 1,
+      "action": "release_milestone",
+      "label": "Milestone 1 Atomic 3-Way Split (50% / 30% / 20%)",
+      "amountXlm": 100,
+      "txHash": "5a8b4c6ebd9c609b9ee017480f89219998a14c757e5ffbb29d8532e9fa3c9a45",
+      "network": "testnet",
+      "verifiedOnChain": true,
+      "splitsCount": 3,
+      "actor": "GBOK75BG4CSQWKLVCJDWUNK7WUEPF7VL2HWAYS26ORZOREZHD56APMVU",
+      "participants": [
+        "GBOK75BG4CSQWKLVCJDWUNK7WUEPF7VL2HWAYS26ORZOREZHD56APMVU",
+        "GBVNXJPSHXSUCJ5J7VSPY62YPLHRKQ3TXMM2U3Y365FWJBRPY4KGG5VV",
+        "GBOCFCREP5QD5PXAHVKMJKZ4R74NTKYL725U6P6TFPIOXHL3CXVXVYQK",
+        "GBTQNV47B4THBTYDFMPHZVI3H5MGHN3U7VHOM6TPBT2WAFZB6QYOI4UE",
+        "GDBWQGZX4DCAQTTYA6MXZ7AZH22U7SJGKXHI6S3NCCDCLLWANM4PFQQ4"
+      ],
+      "timestamp": "2026-12-17T11:36:09.810Z"
+    },
+    {
+      "id": "tx-ffbfb41816",
+      "dealId": 1,
+      "action": "fund_deal",
+      "label": "Locked 250 XLM into Soroban Escrow — Global Product Design Sprint",
+      "amountXlm": 250,
+      "txHash": "ffbfb418163f9e0bc6a115189dd66ac2d9fc69c2f29bd3c911a761cbefaaf6e1",
+      "network": "testnet",
+      "verifiedOnChain": true,
+      "actor": "GBOK75BG4CSQWKLVCJDWUNK7WUEPF7VL2HWAYS26ORZOREZHD56APMVU",
+      "participants": [
+        "GBOK75BG4CSQWKLVCJDWUNK7WUEPF7VL2HWAYS26ORZOREZHD56APMVU",
+        "GBVNXJPSHXSUCJ5J7VSPY62YPLHRKQ3TXMM2U3Y365FWJBRPY4KGG5VV",
+        "GBOCFCREP5QD5PXAHVKMJKZ4R74NTKYL725U6P6TFPIOXHL3CXVXVYQK",
+        "GBTQNV47B4THBTYDFMPHZVI3H5MGHN3U7VHOM6TPBT2WAFZB6QYOI4UE",
+        "GDBWQGZX4DCAQTTYA6MXZ7AZH22U7SJGKXHI6S3NCCDCLLWANM4PFQQ4"
+      ],
+      "timestamp": "2026-12-17T11:36:09.810Z"
+    },
+    {
+      "id": "tx-1b100e4b92",
+      "dealId": 1,
+      "action": "create_deal",
+      "label": "Created Escrow Deal #1 on Stellar Testnet",
+      "amountXlm": 250,
+      "txHash": "1b100e4b92ee355332f6968799315c9eb7e13c751c00efce42072f495bbde07c",
+      "network": "testnet",
+      "verifiedOnChain": true,
+      "actor": "GBOK75BG4CSQWKLVCJDWUNK7WUEPF7VL2HWAYS26ORZOREZHD56APMVU",
+      "participants": [
+        "GBOK75BG4CSQWKLVCJDWUNK7WUEPF7VL2HWAYS26ORZOREZHD56APMVU",
+        "GBVNXJPSHXSUCJ5J7VSPY62YPLHRKQ3TXMM2U3Y365FWJBRPY4KGG5VV",
+        "GBOCFCREP5QD5PXAHVKMJKZ4R74NTKYL725U6P6TFPIOXHL3CXVXVYQK",
+        "GBTQNV47B4THBTYDFMPHZVI3H5MGHN3U7VHOM6TPBT2WAFZB6QYOI4UE",
+        "GDBWQGZX4DCAQTTYA6MXZ7AZH22U7SJGKXHI6S3NCCDCLLWANM4PFQQ4"
+      ],
+      "timestamp": "2026-12-17T11:36:09.810Z"
+    }
+  ],
+  "profiles": [
+    {
+      "publicKey": "GBWIE4QT3NL4BRYHSHDHIH3Q4WEO3ZJJ5EQBGNPCVFRGEMZEJCXUKG3X",
+      "handle": "bob_dev",
+      "displayName": "Bob Engineer",
+      "role": "Freelancer",
+      "createdAt": "2026-12-17T19:22:13.129Z",
+      "updatedAt": "2026-12-17T19:22:13.129Z"
+    },
+    {
+      "publicKey": "GAA5OMCX6XF4KLQOIPJPP56TS3XZRHDXPOSP6GEEVT3SDE4KZXNX3GVS",
+      "handle": "alice_pay",
+      "displayName": "Alice Studio",
+      "role": "Client",
+      "createdAt": "2026-12-17T19:22:13.107Z",
+      "updatedAt": "2026-12-17T19:22:13.107Z"
+    }
+  ]
+}

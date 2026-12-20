@@ -22,8 +22,8 @@ const stellarPublicKeySchema = z
   .refine((v) => StrKey.isValidEd25519PublicKey(v), 'Must be a valid Stellar Ed25519 public key (G...)');
 
 const recordLedgerSchema = z.object({
-  dealId: z.number().int().positive(),
-  action: z.enum(['create_deal', 'fund_deal', 'release_milestone', 'raise_dispute', 'resolve_dispute']),
+  dealId: z.number().int().nonnegative(),
+  action: z.enum(['create_deal', 'fund_deal', 'release_milestone', 'raise_dispute', 'resolve_dispute', 'instant_split']),
   label: z
     .string()
     .trim()
@@ -202,28 +202,48 @@ export function createVelaApp() {
     }
 
     let ledgerSequence: number | undefined;
-    try {
-      const txInfo = await sorobanServer.getTransaction(normalizedHash);
-      if (txInfo.status !== 'SUCCESS') {
+    if (action === 'instant_split') {
+      try {
+        const horizonBase =
+          NETWORK === 'mainnet' ? 'https://horizon.stellar.org' : 'https://horizon-testnet.stellar.org';
+        const hRes = await fetch(`${horizonBase}/transactions/${normalizedHash}`);
+        if (!hRes.ok) {
+          res.status(400).json({ error: `Transaction ${normalizedHash.slice(0, 10)}… not found on Stellar ${NETWORK} Horizon.` });
+          return;
+        }
+        const hData = (await hRes.json()) as { successful?: boolean; ledger?: number };
+        if (!hData.successful) {
+          res.status(400).json({ error: `Transaction ${normalizedHash.slice(0, 10)}… did not succeed on Stellar Horizon.` });
+          return;
+        }
+        ledgerSequence = hData.ledger;
+      } catch {
+        res.status(400).json({ error: 'Unable to verify instant split transaction on Stellar Horizon.' });
+        return;
+      }
+    } else {
+      try {
+        const txInfo = await sorobanServer.getTransaction(normalizedHash);
+        if (txInfo.status !== 'SUCCESS') {
+          res.status(400).json({
+            error: `Transaction ${normalizedHash.slice(0, 10)}… is not confirmed as SUCCESS on Stellar ${NETWORK} RPC (status: ${txInfo.status}).`,
+          });
+          return;
+        }
+        const hasSorobanMeta = Boolean(txInfo.resultMetaXdr || txInfo.returnValue);
+        if (!hasSorobanMeta) {
+          res.status(403).json({
+            error: 'Transaction is not a valid Soroban smart contract invocation.',
+          });
+          return;
+        }
+        ledgerSequence = txInfo.ledger;
+      } catch {
         res.status(400).json({
-          error: `Transaction ${normalizedHash.slice(0, 10)}… is not confirmed as SUCCESS on Stellar ${NETWORK} RPC (status: ${txInfo.status}).`,
+          error: 'Unable to verify transaction hash on Stellar Soroban RPC.',
         });
         return;
       }
-      // Verify the transaction actually interacted with Soroban host functions (not a spoofed unrelated memo/payment)
-      const hasSorobanMeta = Boolean(txInfo.resultMetaXdr || txInfo.returnValue);
-      if (!hasSorobanMeta) {
-        res.status(403).json({
-          error: 'Transaction is not a valid Soroban smart contract invocation.',
-        });
-        return;
-      }
-      ledgerSequence = txInfo.ledger;
-    } catch {
-      res.status(400).json({
-        error: 'Unable to verify transaction hash on Stellar Soroban RPC.',
-      });
-      return;
     }
 
     const entry: VerifiedLedgerEntry = {

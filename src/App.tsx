@@ -25,12 +25,15 @@ import {
   ListChecks,
   Lock,
   LogOut,
+  Moon,
   Plus,
   Receipt,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
   UserCheck,
   Users,
@@ -45,7 +48,6 @@ import {
   VELA_CONTRACT_ID,
   connectFreighterWallet,
   createDealOnChain,
-  createFundedTestnetWallet,
   explorerContractUrl,
   explorerTxUrl,
   fetchAllOnChainDeals,
@@ -53,6 +55,7 @@ import {
   fetchCloudProfiles,
   fetchHorizonXlmBalance,
   fetchLiveMarketRates,
+  fundConnectedTestnetWallet,
   fundDealOnChain,
   importTestnetSecretWallet,
   isValidStellarPublicKey,
@@ -63,6 +66,7 @@ import {
   resolveDisputeOnChain,
   saveCloudProfile,
   saveSession,
+  sendInstantSplitOnChain,
   shortKey,
   type DealModel,
   type SplitRecipientModel,
@@ -72,10 +76,11 @@ import {
 } from './lib/stellar';
 
 type ViewMode = 'landing' | 'app' | 'pitch';
-type TabId = 'dashboard' | 'deals' | 'create' | 'ledger' | 'profile';
+type TabId = 'dashboard' | 'instant' | 'deals' | 'create' | 'ledger' | 'profile';
 
 const TAB_PATHS: Record<TabId, string> = {
   dashboard: '/app',
+  instant: '/app/instant',
   deals: '/app/deals',
   create: '/app/create',
   ledger: '/app/ledger',
@@ -85,6 +90,7 @@ const TAB_PATHS: Record<TabId, string> = {
 function readInitialRoute(): { view: ViewMode; tab: TabId } {
   const p = window.location.pathname.replace(/\/+$/, '') || '/';
   if (p === '/pitch-demo') return { view: 'pitch', tab: 'dashboard' };
+  if (p === '/app/instant') return { view: 'app', tab: 'instant' };
   if (p === '/app/deals') return { view: 'app', tab: 'deals' };
   if (p === '/app/create') return { view: 'app', tab: 'create' };
   if (p === '/app/ledger') return { view: 'app', tab: 'ledger' };
@@ -159,20 +165,41 @@ export default function App() {
   const [profileName, setProfileName] = useState('');
   const [profileRole, setProfileRole] = useState<VelaUserProfile['role']>('Client');
 
-  // Quick Global FX widget
-  const [fxAmountXlm, setFxAmountXlm] = useState('250');
+  // Dark mode state (persisted in localStorage)
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vela_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      localStorage.setItem('vela_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
+  }, [darkMode]);
+
+  // Quick Global FX widget (zero prefilled values)
+  const [fxAmountXlm, setFxAmountXlm] = useState('');
   const [fxTarget, setFxTarget] = useState<'USD' | 'EUR' | 'GBP' | 'NGN' | 'KES'>('EUR');
 
-  // Create Deal Wizard state (zero fake/random prefilled recipient addresses!)
-  const [dealTitle, setDealTitle] = useState('Cross-Border Product Delivery Sprint');
+  // Instant Split state (zero prefilled values — 1-click direct wallet-to-wallet settlement)
+  const [instantAmountXlm, setInstantAmountXlm] = useState('');
+  const [instantMemo, setInstantMemo] = useState('');
+  const [instantRecipients, setInstantRecipients] = useState<
+    Array<{ label: string; recipient: string; percent: string }>
+  >([{ label: '', recipient: '', percent: '' }]);
+
+  // Create Deal Wizard state (zero prefilled titles, amounts, or addresses!)
+  const [dealTitle, setDealTitle] = useState('');
   const [arbitratorAddr, setArbitratorAddr] = useState('');
-  const [milestones, setMilestones] = useState([
-    { title: 'Milestone 1: Architecture & Design', amountXlm: '100' },
-    { title: 'Milestone 2: Production Delivery', amountXlm: '150' },
-  ]);
+  const [milestones, setMilestones] = useState([{ title: '', amountXlm: '' }]);
   const [splits, setSplits] = useState<SplitRecipientModel[]>([
-    { label: 'Lead Contractor', recipient: '', bps: 6000 },
-    { label: 'Design / Ops Partner', recipient: '', bps: 4000 },
+    { label: '', recipient: '', bps: 0 },
   ]);
 
   const showToast = (msg: string) => {
@@ -287,17 +314,84 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.publicKey]);
 
-  const handleInstantWallet = async () => {
-    setBusyAction('wallet');
+  const handleFundConnectedWallet = async () => {
+    if (!session?.publicKey) {
+      showToast('Connect your Freighter or Stellar wallet first before requesting Testnet XLM.');
+      return;
+    }
+    setBusyAction('fund_connected');
     try {
-      const s = await createFundedTestnetWallet();
-      setSession(s);
-      setDealsScope('mine');
-      setLedgerScope('mine');
-      showToast(`New Stellar Testnet wallet funded with ${s.balanceXlm.toLocaleString()} XLM via Friendbot!`);
-      await refreshChain(s);
+      const bal = await fundConnectedTestnetWallet(session.publicKey);
+      const updated = { ...session, balanceXlm: bal };
+      setSession(updated);
+      saveSession(updated);
+      showToast(`Funded your connected wallet (${shortKey(session.publicKey, 5, 4)}) with Testnet XLM! Live balance: ${bal.toLocaleString()} XLM`);
+      await refreshChain(updated);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to create Testnet wallet');
+      showToast(err instanceof Error ? err.message : 'Friendbot funding failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSendInstantSplit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session) {
+      showToast('Connect your Stellar wallet first.');
+      return;
+    }
+    const totalXlm = Number(instantAmountXlm);
+    if (!Number.isFinite(totalXlm) || totalXlm <= 0) {
+      showToast('Enter a valid total XLM amount greater than 0.');
+      return;
+    }
+    const pctSum = instantRecipients.reduce((sum, r) => sum + Number(r.percent || 0), 0);
+    if (Math.abs(pctSum - 100) > 0.01) {
+      showToast(`Recipient percentages must total exactly 100% (currently ${pctSum.toFixed(1)}%).`);
+      return;
+    }
+    const resolved = instantRecipients.map((r) => ({
+      label: r.label.trim() || shortKey(r.recipient.trim(), 5, 4),
+      recipient: r.recipient.trim(),
+      amountXlm: Number(((totalXlm * Number(r.percent)) / 100).toFixed(4)),
+    }));
+    for (const r of resolved) {
+      if (!isValidStellarPublicKey(r.recipient)) {
+        showToast(`Invalid Stellar address for "${r.label}". Paste a valid G... Freighter address or select a @handle.`);
+        return;
+      }
+    }
+
+    setBusyAction('instant_split');
+    try {
+      const res = await sendInstantSplitOnChain(session, {
+        memo: instantMemo.trim(),
+        recipients: resolved,
+      });
+      const participants = Array.from(new Set([session.publicKey, ...resolved.map((r) => r.recipient)]));
+      const nextLog = await persistVerifiedTx({
+        id: `tx-${Date.now()}`,
+        dealId: 0,
+        action: 'instant_split',
+        label: instantMemo.trim()
+          ? `Instant Split (${resolved.length} wallet${resolved.length > 1 ? 's' : ''}): ${instantMemo.trim()}`
+          : `Instant Split to ${resolved.length} Stellar wallet${resolved.length > 1 ? 's' : ''}`,
+        amountXlm: res.totalXlm,
+        txHash: res.txHash,
+        timestamp: new Date().toISOString(),
+        splitsCount: resolved.length,
+        actor: session.publicKey,
+        participants,
+      });
+      setTxLog(nextLog);
+      setInstantAmountXlm('');
+      setInstantMemo('');
+      setInstantRecipients([{ label: '', recipient: '', percent: '' }]);
+      showToast(`Sent ${res.totalXlm} XLM straight to ${resolved.length} wallet(s) on Stellar! Reflects live in Freighter.`);
+      await refreshChain(session);
+      setTab('ledger');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Instant split transaction failed');
     } finally {
       setBusyAction(null);
     }
@@ -638,15 +732,23 @@ export default function App() {
   }
 
   if (view === 'landing') {
-    return <LandingPage onLaunchApp={() => setView('app')} stats={stats} />;
+    return (
+      <LandingPage
+        onLaunchApp={() => setView('app')}
+        stats={stats}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((v) => !v)}
+      />
+    );
   }
 
   const navItems: Array<{ id: TabId; label: string; short: string; icon: typeof Home }> = [
     { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: Home },
-    { id: 'deals', label: 'Deals & Escrow', short: 'Deals', icon: Lock },
-    { id: 'create', label: 'Create Split', short: 'Create', icon: Plus },
-    { id: 'ledger', label: 'Waterfall Ledger', short: 'Ledger', icon: ListChecks },
-    { id: 'profile', label: 'Profile & Wallet', short: 'Profile', icon: UserCheck },
+    { id: 'instant', label: 'Instant Split', short: 'Send', icon: Send },
+    { id: 'deals', label: 'Escrow Deals', short: 'Escrow', icon: Lock },
+    { id: 'create', label: 'Create Escrow', short: 'Create', icon: Plus },
+    { id: 'ledger', label: 'Activity Ledger', short: 'Ledger', icon: ListChecks },
+    { id: 'profile', label: 'Profile & Wallet', short: 'Wallet', icon: UserCheck },
   ];
 
   const receiptDeal = activeReceipt ? deals.find((d) => d.id === activeReceipt.dealId) || null : null;
@@ -760,60 +862,76 @@ export default function App() {
                 </>
               )}
 
+              <button
+                type="button"
+                onClick={() => setDarkMode((v) => !v)}
+                aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-600 hover:text-[#5B67F1] transition"
+                title={darkMode ? 'Light mode' : 'Dark mode'}
+              >
+                {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
+              </button>
+
               {session ? (
-                <div className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-[#EEF0FF] px-3 py-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setTab('profile')}
-                    className="text-right hover:opacity-80 transition"
-                    title="Open Profile & Wallet Settings"
-                  >
-                    <div className="font-mono text-[11px] font-bold text-[#4F46E5]">
-                      {session.balanceXlm.toLocaleString()} XLM
-                    </div>
-                    <div className="font-mono text-[10px] text-slate-600">
-                      {myProfile ? `@${myProfile.handle}` : shortKey(session.publicKey, 5, 4)}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => copyText(session.publicKey, 'Wallet Address')}
-                    className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#4F46E5] transition"
-                    title="Copy Stellar Public Key"
-                  >
-                    {copiedKey === 'Wallet Address' ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDisconnect}
-                    className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-rose-600 transition"
-                    title="Disconnect / Switch Wallet"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                  </button>
+                <div className="flex items-center gap-2">
+                  {session.balanceXlm < 100 && (
+                    <button
+                      type="button"
+                      onClick={handleFundConnectedWallet}
+                      disabled={busyAction === 'fund_connected'}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 transition"
+                      title="Fund your connected Freighter/Stellar Testnet wallet via Friendbot"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {busyAction === 'fund_connected' ? 'Funding…' : 'Fund +10k XLM'}
+                    </button>
+                  )}
+                  <div className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-[#EEF0FF] px-3 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setTab('profile')}
+                      className="text-right hover:opacity-80 transition"
+                      title="Open Profile & Wallet Settings"
+                    >
+                      <div className="font-mono text-[11px] font-bold text-[#4F46E5]">
+                        {session.balanceXlm.toLocaleString()} XLM
+                      </div>
+                      <div className="font-mono text-[10px] text-slate-600">
+                        {myProfile ? `@${myProfile.handle}` : shortKey(session.publicKey, 5, 4)}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyText(session.publicKey, 'Wallet Address')}
+                      className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#4F46E5] transition"
+                      title="Copy Stellar Public Key"
+                    >
+                      {copiedKey === 'Wallet Address' ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDisconnect}
+                      className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-rose-600 transition"
+                      title="Disconnect / Switch Wallet"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleInstantWallet}
-                    disabled={busyAction === 'wallet'}
-                    className="inline-flex items-center gap-1.5 rounded-xl vela-gradient px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 transition"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {busyAction === 'wallet' ? 'Funding 10k XLM…' : 'Instant Testnet Wallet'}
-                  </button>
-                  <button
-                    type="button"
                     onClick={handleFreighter}
                     disabled={busyAction === 'freighter'}
-                    className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-indigo-300 transition"
+                    className="inline-flex items-center gap-1.5 rounded-xl vela-gradient px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 transition"
                   >
-                    <Wallet className="h-3.5 w-3.5 text-[#5B67F1]" /> Freighter
+                    <Wallet className="h-3.5 w-3.5" />
+                    {busyAction === 'freighter' ? 'Connecting…' : 'Connect Freighter'}
                   </button>
                 </div>
               )}
@@ -900,17 +1018,10 @@ export default function App() {
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={handleInstantWallet}
-                    disabled={busyAction === 'wallet'}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl vela-gradient py-3.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/25 hover:opacity-95 transition"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    {busyAction === 'wallet'
-                      ? 'Creating & Funding 10,000 XLM via Friendbot…'
-                      : 'Create Instant Funded Testnet Wallet (10,000 XLM)'}
-                  </button>
+                  <p className="text-[11px] text-slate-500">
+                    Need Testnet XLM? Connect your Freighter wallet first (on Stellar Testnet), then click{' '}
+                    <strong>Fund +10k XLM</strong> inside your dashboard to fund your real connected address.
+                  </p>
 
                   <button
                     type="button"
@@ -980,6 +1091,205 @@ export default function App() {
                     Claim @handle →
                   </button>
                 </div>
+              )}
+
+              {/* ==================== INSTANT SPLIT (DIRECT WALLET-TO-WALLET PAYOUT) ==================== */}
+              {tab === 'instant' && (
+                <form onSubmit={handleSendInstantSplit} className="max-w-3xl mx-auto space-y-5">
+                  <div className="vela-card rounded-3xl p-6 space-y-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-extrabold text-[#4F46E5]">
+                          <Send className="h-3 w-3" /> 5-Second Direct Stellar Settlement
+                        </span>
+                        <h2 className="mt-2 text-xl font-extrabold text-slate-900">
+                          Instant Split &amp; Direct Send
+                        </h2>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Send XLM to 1 friend or split across multiple Freighter / Lobstr / Stellar wallets in one on-chain transaction. Funds reflect immediately in every recipient&apos;s connected wallet.
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2 text-right">
+                        <div className="text-[10px] font-bold uppercase text-slate-400">Available</div>
+                        <div className="font-mono text-sm font-extrabold text-[#4F46E5]">
+                          {session.balanceXlm.toLocaleString()} XLM
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">Total Amount to Send (XLM)</label>
+                        <input
+                          type="number"
+                          min="0.1"
+                          step="any"
+                          required
+                          value={instantAmountXlm}
+                          onChange={(e) => setInstantAmountXlm(e.target.value)}
+                          placeholder="Enter XLM amount"
+                          className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold focus:border-[#5B67F1] focus:outline-none"
+                        />
+                        {Number(instantAmountXlm) > 0 && (
+                          <div className="mt-1 text-[11px] text-slate-500">
+                            ≈ ${(Number(instantAmountXlm) * xlmUsdRate).toFixed(2)} USD
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">Memo / Note (optional)</label>
+                        <input
+                          type="text"
+                          maxLength={28}
+                          value={instantMemo}
+                          onChange={(e) => setInstantMemo(e.target.value)}
+                          placeholder="e.g. Dinner split or Sprint bonus"
+                          className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-[#5B67F1] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 pt-2 border-t border-slate-100">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                          Recipients (Must Total 100%)
+                        </h3>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                            Math.abs(
+                              instantRecipients.reduce((a, b) => a + Number(b.percent || 0), 0) - 100
+                            ) < 0.01
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          Total:{' '}
+                          {instantRecipients
+                            .reduce((a, b) => a + Number(b.percent || 0), 0)
+                            .toFixed(1)}
+                          %
+                        </span>
+                      </div>
+
+                      {instantRecipients.map((row, idx) => {
+                        const rowXlm =
+                          Number(instantAmountXlm) > 0 && Number(row.percent) > 0
+                            ? ((Number(instantAmountXlm) * Number(row.percent)) / 100).toFixed(2)
+                            : '0.00';
+                        return (
+                          <div
+                            key={idx}
+                            className="rounded-2xl border border-slate-200 bg-[#F8F9FE] p-3.5 space-y-2.5"
+                          >
+                            <div className="grid gap-2.5 sm:grid-cols-12">
+                              <input
+                                type="text"
+                                value={row.label}
+                                onChange={(e) => {
+                                  const copy = [...instantRecipients];
+                                  copy[idx] = { ...copy[idx], label: e.target.value };
+                                  setInstantRecipients(copy);
+                                }}
+                                placeholder="Label (e.g. Friend name)"
+                                className="sm:col-span-4 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#5B67F1] focus:outline-none"
+                              />
+                              <input
+                                type="text"
+                                required
+                                value={row.recipient}
+                                onChange={(e) => {
+                                  const copy = [...instantRecipients];
+                                  copy[idx] = { ...copy[idx], recipient: e.target.value };
+                                  setInstantRecipients(copy);
+                                }}
+                                placeholder="Recipient Stellar G... address"
+                                className="sm:col-span-5 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs focus:border-[#5B67F1] focus:outline-none"
+                              />
+                              <div className="sm:col-span-3 flex items-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max="100"
+                                  step="any"
+                                  required
+                                  value={row.percent}
+                                  onChange={(e) => {
+                                    const copy = [...instantRecipients];
+                                    copy[idx] = { ...copy[idx], percent: e.target.value };
+                                    setInstantRecipients(copy);
+                                  }}
+                                  placeholder="%"
+                                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold focus:border-[#5B67F1] focus:outline-none"
+                                />
+                                {instantRecipients.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setInstantRecipients(instantRecipients.filter((_, i) => i !== idx))
+                                    }
+                                    className="rounded-lg p-2 text-rose-500 hover:bg-rose-50"
+                                    aria-label="Remove recipient"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-emerald-600">Receives: {rowXlm} XLM</span>
+                              {profiles.length > 0 && (
+                                <select
+                                  value=""
+                                  onChange={(e) => {
+                                    const picked = profiles.find((p) => p.publicKey === e.target.value);
+                                    if (!picked) return;
+                                    const copy = [...instantRecipients];
+                                    copy[idx] = {
+                                      ...copy[idx],
+                                      label: picked.displayName || `@${picked.handle}`,
+                                      recipient: picked.publicKey,
+                                    };
+                                    setInstantRecipients(copy);
+                                  }}
+                                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                                >
+                                  <option value="">Pick registered @handle…</option>
+                                  {profiles.map((p) => (
+                                    <option key={p.publicKey} value={p.publicKey}>
+                                      @{p.handle} ({p.displayName})
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInstantRecipients([...instantRecipients, { label: '', recipient: '', percent: '' }])
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-indigo-300 px-3.5 py-2 text-xs font-bold text-[#4F46E5] hover:bg-indigo-50 transition"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Another Recipient
+                      </button>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={busyAction === 'instant_split'}
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl vela-gradient py-3.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/25 hover:opacity-95 disabled:opacity-50 transition"
+                    >
+                      <Send className="h-4 w-4" />
+                      {busyAction === 'instant_split'
+                        ? 'Signing & Broadcasting on Stellar Testnet…'
+                        : 'Send Instant Split Straight to Wallets'}
+                    </button>
+                  </div>
+                </form>
               )}
 
               {/* ==================== DASHBOARD (100% WALLET-SCOPED!) ==================== */}
@@ -1955,7 +2265,7 @@ export default function App() {
 
                       <div className="rounded-2xl border border-slate-100 bg-[#F8F9FE] p-3.5 space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
-                          <span>Public Key (Share to Receive Escrow Payouts)</span>
+                          <span>Public Key (Share to Receive Instant Splits &amp; Escrow Payouts)</span>
                           <button
                             type="button"
                             onClick={() => copyText(session.publicKey, 'Public Key')}
@@ -1965,6 +2275,21 @@ export default function App() {
                           </button>
                         </div>
                         <div className="font-mono text-xs text-slate-800 break-all">{session.publicKey}</div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+                        <div className="text-xs text-emerald-900">
+                          <strong>Stellar Testnet Faucet:</strong> Fund your connected wallet address with 10,000 free Testnet XLM directly via Friendbot.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleFundConnectedWallet}
+                          disabled={busyAction === 'fund_connected'}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 transition"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          {busyAction === 'fund_connected' ? 'Funding…' : 'Fund Connected Wallet (+10,000 XLM)'}
+                        </button>
                       </div>
 
                       {session.secretKey && (
