@@ -10,12 +10,12 @@ export const VelaLogo: React.FC<VelaLogoProps> = ({ size = 'md', light = false }
   const textCls = size === 'sm' ? 'text-xl' : size === 'lg' ? 'text-3xl' : 'text-2xl';
 
   return (
-    <span className="inline-flex items-center gap-2 select-none">
+    <span className="inline-flex items-center gap-2.5 select-none">
       <svg className={iconCls} viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <linearGradient id="velaGrad" x1="4" y1="4" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#6366F1" />
-            <stop offset="1" stopColor="#4F46E5" />
+            <stop stopColor="#7C6AF6" />
+            <stop offset="1" stopColor="#6052D8" />
           </linearGradient>
         </defs>
         <path
@@ -31,11 +31,11 @@ export const VelaLogo: React.FC<VelaLogoProps> = ({ size = 'md', light = false }
         />
       </svg>
       <span
-        className={`${textCls} font-extrabold tracking-tight ${
-          light ? 'text-white' : 'text-[#0F172A]'
+        className={`font-syne ${textCls} font-bold tracking-tight ${
+          light ? 'text-white' : 'text-[#0B0B14]'
         }`}
       >
-        vela
+        Vela
       </span>
     </span>
   );

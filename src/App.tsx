@@ -754,15 +754,15 @@ export default function App() {
   const receiptDeal = activeReceipt ? deals.find((d) => d.id === activeReceipt.dealId) || null : null;
 
   return (
-    <div className="min-h-screen bg-[#F6F7FC] text-[#0F172A] flex overflow-x-clip">
-      {/* Left Sidebar (Locked sticky full-height — never shrinks or scrolls off screen!) */}
-      <aside className="hidden lg:flex sticky top-0 h-screen w-64 shrink-0 flex-col justify-between border-r border-[#ECEEF6] bg-white px-4 py-6 overflow-y-auto">
+    <div className="min-h-screen bg-[#FAF9F5] text-[#0B0B14] flex overflow-x-clip">
+      {/* Left Sidebar — Obsidian & Royal Violet matching Vela Landing */}
+      <aside className="hidden lg:flex sticky top-0 h-screen w-64 shrink-0 flex-col justify-between border-r border-white/10 bg-[#06060C] px-4 py-6 text-white overflow-y-auto">
         <div className="space-y-7">
           <div className="px-2 flex items-center justify-between">
             <button type="button" onClick={() => setView('landing')} className="hover:opacity-90">
-              <VelaLogo size="md" />
+              <VelaLogo size="md" light />
             </button>
-            <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#5B67F1]">
+            <span className="rounded-full bg-[#6052D8]/25 border border-[#7C6AF6]/40 px-2.5 py-0.5 text-[10px] font-bold text-[#C4B5FD]">
               TESTNET
             </span>
           </div>
@@ -778,11 +778,11 @@ export default function App() {
                   onClick={() => setTab(item.id)}
                   className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
                     active
-                      ? 'bg-[#EEF0FF] text-[#4F46E5]'
-                      : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-[#6052D8] text-white shadow-lg shadow-[#6052D8]/30'
+                      : 'text-white/60 hover:bg-white/[0.06] hover:text-white'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 ${active ? 'text-[#5B67F1]' : 'text-slate-400'}`} />
+                  <Icon className={`h-4 w-4 ${active ? 'text-white' : 'text-white/45'}`} />
                   {item.label}
                 </button>
               );
@@ -790,22 +790,22 @@ export default function App() {
           </nav>
         </div>
 
-        {/* Bottom Periwinkle Soroban Card */}
-        <div className="rounded-2xl vela-gradient p-4 text-white shadow-lg shadow-indigo-500/20 space-y-3">
+        {/* Bottom Royal-Violet Soroban Card */}
+        <div className="rounded-2xl bg-gradient-to-br from-[#6052D8] to-[#3B2B9E] p-4 text-white shadow-lg shadow-[#6052D8]/25 space-y-3 border border-white/10">
           <div>
-            <div className="text-sm font-extrabold">vela Soroban</div>
-            <div className="text-[11px] text-indigo-100 mt-0.5">
+            <div className="font-syne text-sm font-bold">Vela Soroban</div>
+            <div className="text-[11px] text-white/75 mt-0.5">
               Rust Escrow &amp; Atomic Waterfall Live on Stellar Testnet
             </div>
           </div>
-          <div className="rounded-lg bg-white/15 px-2.5 py-1.5 font-mono text-[10px] text-white truncate">
+          <div className="rounded-lg bg-black/25 px-2.5 py-1.5 font-mono text-[10px] text-[#E9D5FF] truncate">
             {shortKey(VELA_CONTRACT_ID, 8, 6)}
           </div>
           <a
             href={explorerContractUrl()}
             target="_blank"
             rel="noreferrer"
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white py-2 text-xs font-extrabold text-[#4F46E5] hover:bg-indigo-50 transition"
+            className="vela-pill-white flex w-full items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold hover:opacity-95 transition"
           >
             View Contract <ExternalLink className="h-3.5 w-3.5" />
           </a>
@@ -846,7 +846,7 @@ export default function App() {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search my deals…"
-                      className="w-48 rounded-xl border border-[#ECEEF6] bg-[#F6F7FC] pl-9 pr-3 py-2 text-xs text-slate-700 focus:border-[#5B67F1] focus:outline-none"
+                      className="w-48 rounded-xl border border-[#ECEEF6] bg-[#F6F7FC] pl-9 pr-3 py-2 text-xs text-slate-700 focus:border-[#6C5CE7] focus:outline-none"
                     />
                   </div>
 
@@ -854,7 +854,7 @@ export default function App() {
                     type="button"
                     onClick={() => refreshChain()}
                     disabled={loadingChain}
-                    className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-500 hover:text-[#5B67F1] transition"
+                    className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-500 hover:text-[#6C5CE7] transition"
                     title="Refresh live Stellar Testnet state"
                   >
                     <RefreshCw className={`h-4 w-4 ${loadingChain ? 'animate-spin' : ''}`} />
@@ -866,7 +866,7 @@ export default function App() {
                 type="button"
                 onClick={() => setDarkMode((v) => !v)}
                 aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-                className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-600 hover:text-[#5B67F1] transition"
+                className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-600 hover:text-[#6C5CE7] transition"
                 title={darkMode ? 'Light mode' : 'Dark mode'}
               >
                 {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
@@ -886,14 +886,14 @@ export default function App() {
                       {busyAction === 'fund_connected' ? 'Funding…' : 'Fund +10k XLM'}
                     </button>
                   )}
-                  <div className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-[#EEF0FF] px-3 py-1.5">
+                  <div className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-[#F1EFFD] px-3 py-1.5">
                     <button
                       type="button"
                       onClick={() => setTab('profile')}
                       className="text-right hover:opacity-80 transition"
                       title="Open Profile & Wallet Settings"
                     >
-                      <div className="font-mono text-[11px] font-bold text-[#4F46E5]">
+                      <div className="font-mono text-[11px] font-bold text-[#6052D8]">
                         {session.balanceXlm.toLocaleString()} XLM
                       </div>
                       <div className="font-mono text-[10px] text-slate-600">
@@ -903,7 +903,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => copyText(session.publicKey, 'Wallet Address')}
-                      className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#4F46E5] transition"
+                      className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#6052D8] transition"
                       title="Copy Stellar Public Key"
                     >
                       {copiedKey === 'Wallet Address' ? (
@@ -953,7 +953,7 @@ export default function App() {
                   <h2 className="text-2xl font-extrabold text-slate-900">Connect Your Stellar Wallet</h2>
                   <p className="text-sm text-slate-500 max-w-md mx-auto">
                     Vela is strictly non-custodial. Connect Freighter or create a real Stellar Testnet wallet to view
-                    your own on-chain balance, claim your <span className="font-bold text-[#4F46E5]">@handle</span>,
+                    your own on-chain balance, claim your <span className="font-bold text-[#6052D8]">@handle</span>,
                     and run atomic escrow splits with other wallets.
                   </p>
                 </div>
@@ -976,15 +976,15 @@ export default function App() {
                     type="button"
                     onClick={handleFreighter}
                     disabled={busyAction === 'freighter'}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-white py-3.5 text-sm font-extrabold text-slate-900 hover:bg-[#EEF0FF] transition"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-white py-3.5 text-sm font-extrabold text-slate-900 hover:bg-[#F1EFFD] transition"
                   >
-                    <Wallet className="h-4 w-4 text-[#5B67F1]" />
+                    <Wallet className="h-4 w-4 text-[#6C5CE7]" />
                     {busyAction === 'freighter' ? 'Connecting Freighter…' : 'Connect Freighter Wallet'}
                   </button>
 
                   {showMobileFreighterGuide && (
-                    <div className="rounded-2xl border border-indigo-200 bg-[#EEF0FF]/80 p-4 text-left space-y-3">
-                      <div className="text-xs font-extrabold text-[#4F46E5]">
+                    <div className="rounded-2xl border border-indigo-200 bg-[#F1EFFD]/80 p-4 text-left space-y-3">
+                      <div className="text-xs font-extrabold text-[#6052D8]">
                         Connect Using Freighter Mobile App
                       </div>
                       <p className="text-[11px] text-slate-600 leading-relaxed">
@@ -1002,7 +1002,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => copyText(window.location.href, 'Vela App Link')}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-[11px] font-bold text-[#4F46E5]"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-[11px] font-bold text-[#6052D8]"
                         >
                           <Copy className="h-3 w-3" /> Copy Link for Freighter Browser
                         </button>
@@ -1026,7 +1026,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setShowImportForm((v) => !v)}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5B67F1] hover:underline pt-1"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#6C5CE7] hover:underline pt-1"
                   >
                     <KeyRound className="h-3.5 w-3.5" />
                     {showImportForm ? 'Hide secret key import' : 'Already have a Testnet wallet? Import Secret Key (S...)'}
@@ -1047,7 +1047,7 @@ export default function App() {
                       value={importSecret}
                       onChange={(e) => setImportSecret(e.target.value)}
                       placeholder="S..."
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs focus:border-[#5B67F1] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs focus:border-[#6C5CE7] focus:outline-none"
                     />
                     <button
                       type="submit"
@@ -1064,7 +1064,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setView('landing')}
-                    className="font-bold text-slate-600 hover:text-[#4F46E5]"
+                    className="font-bold text-slate-600 hover:text-[#6052D8]"
                   >
                     ← Back to Home
                   </button>
@@ -1075,11 +1075,11 @@ export default function App() {
             <>
               {/* Profile Claim Banner if user has not set a @handle yet */}
               {!myProfile && tab !== 'profile' && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-[#EEF0FF] px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-[#F1EFFD] px-4 py-3">
                   <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-700">
-                    <UserCheck className="h-4 w-4 text-[#4F46E5] shrink-0" />
+                    <UserCheck className="h-4 w-4 text-[#6052D8] shrink-0" />
                     <span>
-                      Claim your unique <strong className="text-[#4F46E5]">@handle</strong> so other wallets can find
+                      Claim your unique <strong className="text-[#6052D8]">@handle</strong> so other wallets can find
                       and pay you in atomic escrow splits.
                     </span>
                   </div>
@@ -1099,7 +1099,7 @@ export default function App() {
                   <div className="vela-card rounded-3xl p-6 space-y-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-extrabold text-[#4F46E5]">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-extrabold text-[#6052D8]">
                           <Send className="h-3 w-3" /> 5-Second Direct Stellar Settlement
                         </span>
                         <h2 className="mt-2 text-xl font-extrabold text-slate-900">
@@ -1111,7 +1111,7 @@ export default function App() {
                       </div>
                       <div className="rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2 text-right">
                         <div className="text-[10px] font-bold uppercase text-slate-400">Available</div>
-                        <div className="font-mono text-sm font-extrabold text-[#4F46E5]">
+                        <div className="font-mono text-sm font-extrabold text-[#6052D8]">
                           {session.balanceXlm.toLocaleString()} XLM
                         </div>
                       </div>
@@ -1128,7 +1128,7 @@ export default function App() {
                           value={instantAmountXlm}
                           onChange={(e) => setInstantAmountXlm(e.target.value)}
                           placeholder="Enter XLM amount"
-                          className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold focus:border-[#5B67F1] focus:outline-none"
+                          className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold focus:border-[#6C5CE7] focus:outline-none"
                         />
                         {Number(instantAmountXlm) > 0 && (
                           <div className="mt-1 text-[11px] text-slate-500">
@@ -1144,7 +1144,7 @@ export default function App() {
                           value={instantMemo}
                           onChange={(e) => setInstantMemo(e.target.value)}
                           placeholder="e.g. Dinner split or Sprint bonus"
-                          className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-[#5B67F1] focus:outline-none"
+                          className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-[#6C5CE7] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -1191,7 +1191,7 @@ export default function App() {
                                   setInstantRecipients(copy);
                                 }}
                                 placeholder="Label (e.g. Friend name)"
-                                className="sm:col-span-4 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#5B67F1] focus:outline-none"
+                                className="sm:col-span-4 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-[#6C5CE7] focus:outline-none"
                               />
                               <input
                                 type="text"
@@ -1203,7 +1203,7 @@ export default function App() {
                                   setInstantRecipients(copy);
                                 }}
                                 placeholder="Recipient Stellar G... address"
-                                className="sm:col-span-5 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs focus:border-[#5B67F1] focus:outline-none"
+                                className="sm:col-span-5 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs focus:border-[#6C5CE7] focus:outline-none"
                               />
                               <div className="sm:col-span-3 flex items-center gap-1.5">
                                 <input
@@ -1219,7 +1219,7 @@ export default function App() {
                                     setInstantRecipients(copy);
                                   }}
                                   placeholder="%"
-                                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold focus:border-[#5B67F1] focus:outline-none"
+                                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold focus:border-[#6C5CE7] focus:outline-none"
                                 />
                                 {instantRecipients.length > 1 && (
                                   <button
@@ -1272,7 +1272,7 @@ export default function App() {
                         onClick={() =>
                           setInstantRecipients([...instantRecipients, { label: '', recipient: '', percent: '' }])
                         }
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-indigo-300 px-3.5 py-2 text-xs font-bold text-[#4F46E5] hover:bg-indigo-50 transition"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-indigo-300 px-3.5 py-2 text-xs font-bold text-[#6052D8] hover:bg-indigo-50 transition"
                       >
                         <Plus className="h-3.5 w-3.5" /> Add Another Recipient
                       </button>
@@ -1300,7 +1300,7 @@ export default function App() {
                     <div className="vela-card rounded-2xl p-5">
                       <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
                         <span>My Wallet Balance</span>
-                        <Wallet className="h-4 w-4 text-[#5B67F1]" />
+                        <Wallet className="h-4 w-4 text-[#6C5CE7]" />
                       </div>
                       <div className="mt-2 text-2xl font-extrabold text-slate-900 tabular-nums">
                         {session.balanceXlm.toLocaleString()} XLM
@@ -1360,13 +1360,13 @@ export default function App() {
                             Verified Soroban volume strictly for {myProfile ? `@${myProfile.handle}` : shortKey(session.publicKey, 6, 4)}
                           </p>
                         </div>
-                        <span className="rounded-lg bg-[#EEF0FF] px-2.5 py-1 text-[11px] font-bold text-[#4F46E5]">
+                        <span className="rounded-lg bg-[#F1EFFD] px-2.5 py-1 text-[11px] font-bold text-[#6052D8]">
                           Live RPC
                         </span>
                       </div>
                       {myChartSeries.length === 0 ? (
                         <div className="h-56 w-full flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-[#F8F9FE] p-6 text-center space-y-2.5">
-                          <GitBranch className="h-7 w-7 text-[#5B67F1]" />
+                          <GitBranch className="h-7 w-7 text-[#6C5CE7]" />
                           <div className="text-sm font-extrabold text-slate-800">No escrow activity on this wallet yet</div>
                           <p className="text-xs text-slate-500 max-w-sm">
                             Create your first atomic split deal or share your Stellar address / @handle to receive a milestone payout.
@@ -1385,8 +1385,8 @@ export default function App() {
                             <AreaChart data={myChartSeries}>
                               <defs>
                                 <linearGradient id="velaArea" x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="5%" stopColor="#5B67F1" stopOpacity={0.28} />
-                                  <stop offset="95%" stopColor="#5B67F1" stopOpacity={0.01} />
+                                  <stop offset="5%" stopColor="#6C5CE7" stopOpacity={0.28} />
+                                  <stop offset="95%" stopColor="#6C5CE7" stopOpacity={0.01} />
                                 </linearGradient>
                               </defs>
                               <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
@@ -1396,7 +1396,7 @@ export default function App() {
                               <Area
                                 type="monotone"
                                 dataKey="volume"
-                                stroke="#5B67F1"
+                                stroke="#6C5CE7"
                                 strokeWidth={2.5}
                                 fill="url(#velaArea)"
                               />
@@ -1433,7 +1433,7 @@ export default function App() {
                         </div>
 
                         <div className="flex justify-center -my-1">
-                          <div className="rounded-full border border-[#ECEEF6] bg-white p-1.5 text-[#5B67F1] shadow-sm">
+                          <div className="rounded-full border border-[#ECEEF6] bg-white p-1.5 text-[#6C5CE7] shadow-sm">
                             <ArrowLeftRight className="h-3.5 w-3.5" />
                           </div>
                         </div>
@@ -1452,7 +1452,7 @@ export default function App() {
                                 </option>
                               ))}
                             </select>
-                            <div className="font-mono text-lg font-extrabold text-[#4F46E5]">{fxConverted}</div>
+                            <div className="font-mono text-lg font-extrabold text-[#6052D8]">{fxConverted}</div>
                           </div>
                         </div>
                       </div>
@@ -1476,7 +1476,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setTab('ledger')}
-                          className="text-xs font-bold text-[#5B67F1] hover:underline"
+                          className="text-xs font-bold text-[#6C5CE7] hover:underline"
                         >
                           View all
                         </button>
@@ -1521,7 +1521,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setTab('deals')}
-                          className="text-xs font-bold text-[#5B67F1] hover:underline"
+                          className="text-xs font-bold text-[#6C5CE7] hover:underline"
                         >
                           Manage
                         </button>
@@ -1548,7 +1548,7 @@ export default function App() {
                                   <span className="truncate text-xs font-extrabold text-slate-900">
                                     #{d.id} · {d.title}
                                   </span>
-                                  <span className="rounded-full bg-[#EEF0FF] px-2 py-0.5 text-[10px] font-bold text-[#4F46E5] shrink-0">
+                                  <span className="rounded-full bg-[#F1EFFD] px-2 py-0.5 text-[10px] font-bold text-[#6052D8] shrink-0">
                                     {roleLabel}
                                   </span>
                                 </div>
@@ -1573,7 +1573,7 @@ export default function App() {
                           href={explorerContractUrl()}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-xs font-bold text-[#5B67F1] hover:underline"
+                          className="text-xs font-bold text-[#6C5CE7] hover:underline"
                         >
                           Explorer →
                         </a>
@@ -1591,7 +1591,7 @@ export default function App() {
                           </div>
                           <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                             <div
-                              className="h-full rounded-full bg-[#5B67F1]"
+                              className="h-full rounded-full bg-[#6C5CE7]"
                               style={{ width: `${m.pct}%` }}
                             />
                           </div>
@@ -1610,7 +1610,7 @@ export default function App() {
                       <h2 className="text-xl font-extrabold text-slate-900">On-Chain Escrow Deals</h2>
                       <p className="text-xs text-slate-500">
                         Showing {dealsScope === 'mine' ? 'only deals involving your connected wallet' : 'all public on-chain deals on Soroban contract'}{' '}
-                        <code className="font-mono text-[#4F46E5]">{shortKey(VELA_CONTRACT_ID, 8, 6)}</code>.
+                        <code className="font-mono text-[#6052D8]">{shortKey(VELA_CONTRACT_ID, 8, 6)}</code>.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1619,7 +1619,7 @@ export default function App() {
                           type="button"
                           onClick={() => setDealsScope('mine')}
                           className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                            dealsScope === 'mine' ? 'bg-[#EEF0FF] text-[#4F46E5]' : 'text-slate-500'
+                            dealsScope === 'mine' ? 'bg-[#F1EFFD] text-[#6052D8]' : 'text-slate-500'
                           }`}
                         >
                           My Deals ({myDeals.length})
@@ -1628,7 +1628,7 @@ export default function App() {
                           type="button"
                           onClick={() => setDealsScope('all')}
                           className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                            dealsScope === 'all' ? 'bg-[#EEF0FF] text-[#4F46E5]' : 'text-slate-500'
+                            dealsScope === 'all' ? 'bg-[#F1EFFD] text-[#6052D8]' : 'text-slate-500'
                           }`}
                         >
                           <Globe className="h-3.5 w-3.5" /> Public Explorer ({deals.length})
@@ -1682,7 +1682,7 @@ export default function App() {
                             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                               <div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="rounded-lg bg-[#EEF0FF] px-2.5 py-0.5 font-mono text-xs font-bold text-[#4F46E5]">
+                                  <span className="rounded-lg bg-[#F1EFFD] px-2.5 py-0.5 font-mono text-xs font-bold text-[#6052D8]">
                                     DEAL #{deal.id}
                                   </span>
                                   <span
@@ -1692,7 +1692,7 @@ export default function App() {
                                         : deal.status === 'Disputed'
                                         ? 'bg-rose-50 text-rose-700'
                                         : deal.status === 'Funded'
-                                        ? 'bg-indigo-50 text-[#4F46E5]'
+                                        ? 'bg-indigo-50 text-[#6052D8]'
                                         : 'bg-amber-50 text-amber-700'
                                     }`}
                                   >
@@ -1761,7 +1761,7 @@ export default function App() {
                                   >
                                     <div>
                                       <div className="text-sm font-bold text-slate-900">{m.title}</div>
-                                      <div className="font-mono text-xs font-semibold text-[#5B67F1]">
+                                      <div className="font-mono text-xs font-semibold text-[#6C5CE7]">
                                         {m.amountXlm} XLM (≈ ${(m.amountXlm * xlmUsdRate).toFixed(2)})
                                         {mySplit && (
                                           <span className="ml-2 text-emerald-600">
@@ -1850,7 +1850,7 @@ export default function App() {
                                             {formatAddressLabel(s.recipient)}
                                           </div>
                                         </div>
-                                        <span className="rounded-lg bg-white border border-indigo-100 px-2.5 py-1 font-mono font-extrabold text-[#4F46E5] shrink-0">
+                                        <span className="rounded-lg bg-white border border-indigo-100 px-2.5 py-1 font-mono font-extrabold text-[#6052D8] shrink-0">
                                           {(s.bps / 100).toFixed(0)}%
                                         </span>
                                       </div>
@@ -1885,7 +1885,7 @@ export default function App() {
                           required
                           value={dealTitle}
                           onChange={(e) => setDealTitle(e.target.value)}
-                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#5B67F1] focus:outline-none"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#6C5CE7] focus:outline-none"
                         />
                       </div>
                       <div>
@@ -1894,7 +1894,7 @@ export default function App() {
                           value={arbitratorAddr}
                           onChange={(e) => setArbitratorAddr(e.target.value)}
                           placeholder="G... (defaults to your wallet)"
-                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 font-mono text-xs focus:border-[#5B67F1] focus:outline-none"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 font-mono text-xs focus:border-[#6C5CE7] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -1910,7 +1910,7 @@ export default function App() {
                               { title: `Milestone ${prev.length + 1}`, amountXlm: '50' },
                             ])
                           }
-                          className="text-xs font-bold text-[#5B67F1] hover:underline"
+                          className="text-xs font-bold text-[#6C5CE7] hover:underline"
                         >
                           + Add Milestone
                         </button>
@@ -1974,7 +1974,7 @@ export default function App() {
                                 { label: `Recipient ${prev.length + 1}`, recipient: '', bps: 0 },
                               ])
                             }
-                            className="text-xs font-bold text-[#5B67F1] hover:underline"
+                            className="text-xs font-bold text-[#6C5CE7] hover:underline"
                           >
                             + Add
                           </button>
@@ -2016,7 +2016,7 @@ export default function App() {
                                     next[idx] = { ...s, bps: Math.max(0, Number(e.target.value)) * 100 };
                                     setSplits(next);
                                   }}
-                                  className="w-14 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-bold text-[#4F46E5]"
+                                  className="w-14 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right font-mono text-xs font-bold text-[#6052D8]"
                                 />
                                 <span className="text-xs font-bold text-slate-500">%</span>
                                 {splits.length > 1 && (
@@ -2047,7 +2047,7 @@ export default function App() {
                                   };
                                   setSplits(next);
                                 }}
-                                className="w-full rounded-lg border border-indigo-100 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 focus:border-[#5B67F1] focus:outline-none"
+                                className="w-full rounded-lg border border-indigo-100 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 focus:border-[#6C5CE7] focus:outline-none"
                               >
                                 <option value="">Select registered @handle (or paste G... below)</option>
                                 {profiles.map((p) => (
@@ -2080,9 +2080,9 @@ export default function App() {
                       })}
                     </div>
 
-                    <div className="rounded-2xl bg-[#EEF0FF] p-3.5 flex items-center justify-between text-xs">
+                    <div className="rounded-2xl bg-[#F1EFFD] p-3.5 flex items-center justify-between text-xs">
                       <span className="font-semibold text-slate-700">Total Escrow Value</span>
-                      <span className="font-mono text-base font-extrabold text-[#4F46E5]">
+                      <span className="font-mono text-base font-extrabold text-[#6052D8]">
                         {totalDealXlm.toLocaleString()} XLM
                       </span>
                     </div>
@@ -2117,7 +2117,7 @@ export default function App() {
                           type="button"
                           onClick={() => setLedgerScope('mine')}
                           className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
-                            ledgerScope === 'mine' ? 'bg-[#EEF0FF] text-[#4F46E5]' : 'text-slate-500'
+                            ledgerScope === 'mine' ? 'bg-[#F1EFFD] text-[#6052D8]' : 'text-slate-500'
                           }`}
                         >
                           My Activity ({myTxLog.length})
@@ -2126,7 +2126,7 @@ export default function App() {
                           type="button"
                           onClick={() => setLedgerScope('all')}
                           className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
-                            ledgerScope === 'all' ? 'bg-[#EEF0FF] text-[#4F46E5]' : 'text-slate-500'
+                            ledgerScope === 'all' ? 'bg-[#F1EFFD] text-[#6052D8]' : 'text-slate-500'
                           }`}
                         >
                           All Contract ({txLog.length})
@@ -2158,7 +2158,7 @@ export default function App() {
                                 href={explorerTxUrl(tx.txHash)}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 font-mono font-bold text-[#5B67F1] hover:underline"
+                                className="inline-flex items-center gap-1 font-mono font-bold text-[#6C5CE7] hover:underline"
                               >
                                 {shortKey(tx.txHash, 10, 8)} <ExternalLink className="h-3 w-3" />
                               </a>
@@ -2171,7 +2171,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => setActiveReceipt(tx)}
-                              className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-[#4F46E5] hover:bg-[#EEF0FF] transition"
+                              className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-[#6052D8] hover:bg-[#F1EFFD] transition"
                             >
                               <Receipt className="h-3.5 w-3.5" /> Receipt
                             </button>
@@ -2192,7 +2192,7 @@ export default function App() {
                       <div>
                         <h2 className="text-lg font-extrabold text-slate-900">My Vela Identity</h2>
                         <p className="text-xs text-slate-500">
-                          Link a unique <code className="font-mono text-[#4F46E5]">@handle</code> to your Stellar wallet
+                          Link a unique <code className="font-mono text-[#6052D8]">@handle</code> to your Stellar wallet
                           so other users can discover and pay you in real multi-wallet escrow splits.
                         </p>
                       </div>
@@ -2205,7 +2205,7 @@ export default function App() {
                             value={profileHandle}
                             onChange={(e) => setProfileHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                             placeholder="e.g. bami_dev"
-                            className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 font-mono text-sm font-bold focus:border-[#5B67F1] focus:outline-none"
+                            className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 font-mono text-sm font-bold focus:border-[#6C5CE7] focus:outline-none"
                           />
                         </div>
                         <div>
@@ -2215,7 +2215,7 @@ export default function App() {
                             value={profileName}
                             onChange={(e) => setProfileName(e.target.value)}
                             placeholder="e.g. Bami Studio"
-                            className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#5B67F1] focus:outline-none"
+                            className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#6C5CE7] focus:outline-none"
                           />
                         </div>
                       </div>
@@ -2225,7 +2225,7 @@ export default function App() {
                         <select
                           value={profileRole}
                           onChange={(e) => setProfileRole(e.target.value as VelaUserProfile['role'])}
-                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#5B67F1] focus:outline-none"
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2.5 text-sm font-semibold focus:border-[#6C5CE7] focus:outline-none"
                         >
                           <option value="Client">Client (Funds Escrows)</option>
                           <option value="Freelancer">Freelancer (Receives Splits)</option>
@@ -2269,7 +2269,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => copyText(session.publicKey, 'Public Key')}
-                            className="inline-flex items-center gap-1 text-[#4F46E5] hover:underline"
+                            className="inline-flex items-center gap-1 text-[#6052D8] hover:underline"
                           >
                             <Copy className="h-3 w-3" /> Copy
                           </button>
@@ -2329,7 +2329,7 @@ export default function App() {
                         <h3 className="text-base font-extrabold text-slate-900">Vela User Directory</h3>
                         <p className="text-xs text-slate-500">Real wallets registered on Stellar Testnet</p>
                       </div>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF0FF] px-2.5 py-1 text-xs font-bold text-[#4F46E5]">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#F1EFFD] px-2.5 py-1 text-xs font-bold text-[#6052D8]">
                         <Users className="h-3.5 w-3.5" /> {profiles.length}
                       </span>
                     </div>
@@ -2370,7 +2370,7 @@ export default function App() {
                                     setTab('create');
                                     showToast(`Added @${p.handle} to new atomic split!`);
                                   }}
-                                  className="rounded-xl bg-white border border-indigo-200 px-3 py-1.5 text-[11px] font-bold text-[#4F46E5] hover:bg-[#EEF0FF] shrink-0"
+                                  className="rounded-xl bg-white border border-indigo-200 px-3 py-1.5 text-[11px] font-bold text-[#6052D8] hover:bg-[#F1EFFD] shrink-0"
                                 >
                                   Pay →
                                 </button>
@@ -2399,7 +2399,7 @@ export default function App() {
               type="button"
               onClick={() => setTab(item.id)}
               className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-bold ${
-                active ? 'text-[#4F46E5]' : 'text-slate-400'
+                active ? 'text-[#6052D8]' : 'text-slate-400'
               }`}
             >
               <Icon className="h-4 w-4" />

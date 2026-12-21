@@ -191,12 +191,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="flex items-center gap-2.5 text-left"
+            className="flex items-center text-left"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#7C6AF6] to-[#5B46E8] shadow-lg shadow-[#6C5CE7]/30">
-              <Sparkles className="h-4.5 w-4.5 text-white" />
-            </div>
-            <span className="font-syne text-xl font-bold tracking-tight text-white">Vela</span>
+            <VelaLogo size="md" light />
           </button>
 
           <nav className="hidden md:flex items-center gap-8 text-[15px] font-medium text-white/75">
@@ -981,7 +978,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="mx-auto mt-16 max-w-7xl px-5 sm:px-8">
           <div className="flex flex-col justify-between gap-10 border-t border-white/10 pt-12 md:flex-row md:items-end">
             <div>
-              <div className="font-syne text-4xl font-semibold tracking-tight text-white">Vela</div>
+              <VelaLogo size="lg" light />
               <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-white/60">
                 <a href="#features" className="hover:text-white transition">
                   Features

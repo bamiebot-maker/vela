@@ -8,26 +8,27 @@
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
   }
   body {
-    background-color: #f6f7fc;
-    color: #0f172a;
+    background-color: #faf9f5;
+    color: #0b0b14;
+    font-family: 'Urbanist', 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
     transition: background-color 0.2s ease, color 0.2s ease;
   }
   html.dark body {
-    background-color: #0b1120;
-    color: #f1f5f9;
+    background-color: #06060c;
+    color: #f8fafc;
   }
 }
 
 .vela-card {
   background: #ffffff;
-  border: 1px solid #eceef6;
-  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.03);
+  border: 1px solid #e9e6f4;
+  box-shadow: 0 2px 16px rgba(11, 11, 20, 0.04);
 }
 
 html.dark .vela-card {
-  background: #111827;
-  border-color: #1f2937;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  background: #0d0b18;
+  border-color: #231e3a;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
 }
 
 /* Global dark mode surface & text harmonization for Vela light utility classes */
@@ -35,23 +36,30 @@ html.dark .bg-white,
 html.dark .bg-white\/90,
 html.dark .bg-white\/85,
 html.dark .bg-white\/80 {
-  background-color: #111827 !important;
+  background-color: #0d0b18 !important;
 }
 
+html.dark .bg-\[\#FAF9F5\],
 html.dark .bg-\[\#F6F7FC\],
 html.dark .bg-\[\#F8F9FE\],
 html.dark .bg-slate-50 {
-  background-color: #0b1120 !important;
+  background-color: #06060c !important;
+}
+
+html.dark .bg-\[\#F1EFFD\],
+html.dark .bg-\[\#EEF0FF\] {
+  background-color: rgba(108, 92, 231, 0.16) !important;
 }
 
 html.dark .bg-slate-100 {
-  background-color: #1e293b !important;
+  background-color: #161327 !important;
 }
 
 html.dark .border-slate-100,
 html.dark .border-slate-200,
+html.dark .border-\[\#E9E6F4\],
 html.dark .border-\[\#ECEEF6\] {
-  border-color: #1f2937 !important;
+  border-color: #231e3a !important;
 }
 
 html.dark .text-slate-900,
@@ -72,26 +80,26 @@ html.dark .text-slate-400 {
 html.dark input,
 html.dark select,
 html.dark textarea {
-  background-color: #0f172a !important;
+  background-color: #0b0915 !important;
   color: #f8fafc !important;
-  border-color: #334155 !important;
+  border-color: #2c2548 !important;
 }
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #64748b !important;
+  color: #6b6588 !important;
 }
 
 .vela-gradient {
-  background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+  background: linear-gradient(135deg, #7c6af6 0%, #6052d8 100%);
 }
 
 .vela-hero-glow {
-  background: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.16) 0%, rgba(246, 247, 252, 0) 68%);
+  background: radial-gradient(circle at 50% 0%, rgba(108, 92, 231, 0.18) 0%, rgba(250, 249, 245, 0) 68%);
 }
 
 html.dark .vela-hero-glow {
-  background: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.25) 0%, rgba(11, 17, 32, 0) 70%);
+  background: radial-gradient(circle at 50% 0%, rgba(108, 92, 231, 0.28) 0%, rgba(6, 6, 12, 0) 70%);
 }
 
 @keyframes floatSlow {
