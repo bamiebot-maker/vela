@@ -113,3 +113,27 @@ html.dark .vela-hero-glow {
   background-size: 200% 100%;
   animation: pulseFlow 2.6s linear infinite;
 }
+
+/* Fundable-inspired editorial typography & surface locks for Vela Landing */
+.font-syne {
+  font-family: 'Syne', 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+.font-urbanist {
+  font-family: 'Urbanist', 'Inter', system-ui, sans-serif;
+}
+
+.vela-pill-white {
+  background-color: #ffffff !important;
+  color: #0a0a0f !important;
+}
+
+.vela-surface-light {
+  background-color: #ffffff !important;
+  color: #0b0b14 !important;
+}
+
+.vela-surface-cream {
+  background-color: #faf9f5 !important;
+  color: #0b0b14 !important;
+}
