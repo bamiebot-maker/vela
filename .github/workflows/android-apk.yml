@@ -1,0 +1,99 @@
+name: Build Signed Vela Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'capacitor.config.ts'
+      - 'public/icon-512.png'
+      - '.github/workflows/android-apk.yml'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm install
+          npm run build
+
+      - name: Add Android platform & sync Capacitor
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Apply Vela launcher icons to Android mipmaps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          for dir in mipmap-mdpi:48 mipmap-hdpi:72 mipmap-xhdpi:96 mipmap-xxhdpi:144 mipmap-xxxhdpi:192; do
+            name="${dir%%:*}"
+            size="${dir##*:}"
+            mkdir -p "android/app/src/main/res/$name"
+            convert public/icon-512.png -resize "${size}x${size}" "android/app/src/main/res/$name/ic_launcher.png"
+            convert public/icon-512.png -resize "${size}x${size}" "android/app/src/main/res/$name/ic_launcher_round.png"
+            convert public/icon-512.png -resize "${size}x${size}" "android/app/src/main/res/$name/ic_launcher_foreground.png"
+          done
+
+      - name: Build & sign Android Release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+          KEYSTORE="$RUNNER_TEMP/vela-release.jks"
+          keytool -genkey -v -keystore "$KEYSTORE" -alias vela \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "VelaStellar2026!" -keypass "VelaStellar2026!" \
+            -dname "CN=Vela Protocol, OU=Engineering, O=Vela, L=Lagos, ST=Lagos, C=NG"
+
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED="app/build/outputs/apk/release/Vela-aligned.apk"
+          SIGNED="app/build/outputs/apk/release/Vela-v1.0.0.apk"
+
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED" "$ALIGNED"
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" \
+            --ks-key-alias vela \
+            --ks-pass "pass:VelaStellar2026!" \
+            --key-pass "pass:VelaStellar2026!" \
+            --out "$SIGNED" "$ALIGNED"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$SIGNED"
+
+      - name: Upload Vela APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vela-v1.0.0-apk
+          path: android/app/build/outputs/apk/release/Vela-v1.0.0.apk
+
+      - name: Publish Public GitHub Release (Direct APK Download)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Vela Android v1.0.0
+          body: |
+            Direct signed Android APK for **Vela — Stellar Soroban Instant Splits & Milestone Escrow**.
+            - Download `Vela-v1.0.0.apk` and tap to install on Android.
+            - Connects directly to `https://vela-stellar-alpha.vercel.app`.
+          files: android/app/build/outputs/apk/release/Vela-v1.0.0.apk
+          make_latest: true

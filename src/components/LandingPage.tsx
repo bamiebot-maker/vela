@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Check,
   Copy,
+  Download,
   ExternalLink,
   GitBranch,
   Globe2,
@@ -207,6 +208,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               For Teams
             </a>
             <a
+              href="https://github.com/bamiebot-maker/vela/releases/latest/download/Vela-v1.0.0.apk"
+              className="hover:text-white transition"
+            >
+              Android App
+            </a>
+            <a
               href={explorerContractUrl()}
               target="_blank"
               rel="noreferrer"
@@ -347,23 +354,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
 
             <a
-              href="#simulator"
+              href="https://github.com/bamiebot-maker/vela/releases/latest/download/Vela-v1.0.0.apk"
               className="inline-flex items-center gap-2.5 rounded-full border border-white/20 bg-white/[0.06] px-7 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/[0.12]"
             >
-              <Sliders className="h-4 w-4 text-[#A78BFA]" />
-              Try Split Simulator
+              <Download className="h-4 w-4 text-[#A78BFA]" />
+              Download for Android
             </a>
           </div>
 
-          <p className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/55">
+          <p className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/55">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-[#8B5CF6]" />
-              Non-custodial Freighter &amp; Lobstr
+              Direct APK download · v1.0.0
             </span>
             <span>·</span>
-            <span>5-second Stellar finality</span>
+            <span>Non-custodial Freighter &amp; Lobstr</span>
             <span>·</span>
-            <span>~$0.00001 network fee</span>
+            <span>5-second Stellar finality</span>
           </p>
         </div>
       </section>
