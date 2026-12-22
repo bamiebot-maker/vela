@@ -20,6 +20,11 @@ import {
   requestAccess as freighterRequestAccess,
   signTransaction as freighterSignTransaction,
 } from '@stellar/freighter-api';
+import {
+  connectWithWalletKit,
+  disconnectWalletKit,
+  signXdrWithWalletKit,
+} from './walletKit';
 import deploymentData from './deployment.json';
 
 export const ACTIVE_NETWORK =
@@ -76,7 +81,8 @@ export interface DealModel {
 export interface VelaWalletSession {
   publicKey: string;
   secretKey?: string; // only present for 1-click Friendbot Testnet demo wallets
-  mode: 'friendbot_testnet' | 'freighter';
+  mode: 'friendbot_testnet' | 'freighter' | 'wallet_kit';
+  walletId?: string;
   balanceXlm: number;
 }
 
@@ -266,6 +272,14 @@ export async function sendInstantSplitOnChain(
 
   if (session.mode === 'friendbot_testnet' && session.secretKey) {
     tx.sign(Keypair.fromSecret(session.secretKey));
+  } else if (session.mode === 'wallet_kit') {
+    const signedXdr = await signXdrWithWalletKit(
+      tx.toXDR(),
+      NETWORK_PASSPHRASE,
+      session.walletId,
+      session.publicKey
+    );
+    signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
   } else {
     const signed = await freighterSignTransaction(tx.toXDR(), {
       networkPassphrase: NETWORK_PASSPHRASE,
@@ -427,6 +441,24 @@ export function isMobileBrowser(): boolean {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 }
 
+export async function connectMultiWallet(): Promise<VelaWalletSession> {
+  const { address, walletId } = await connectWithWalletKit();
+  const balanceXlm = await fetchHorizonXlmBalance(address);
+  const session: VelaWalletSession = {
+    publicKey: address,
+    mode: 'wallet_kit',
+    walletId,
+    balanceXlm,
+  };
+  saveSession(session);
+  return session;
+}
+
+export async function disconnectActiveWallet(): Promise<void> {
+  saveSession(null);
+  await disconnectWalletKit();
+}
+
 export async function connectFreighterWallet(): Promise<VelaWalletSession> {
   const conn = await freighterIsConnected();
   if (!conn?.isConnected) {
@@ -572,6 +604,14 @@ async function signAndSend(session: VelaWalletSession, operation: xdr.Operation)
   let signedTx: ReturnType<typeof TransactionBuilder.fromXDR> = prepared;
   if (session.mode === 'friendbot_testnet' && session.secretKey) {
     prepared.sign(Keypair.fromSecret(session.secretKey));
+  } else if (session.mode === 'wallet_kit') {
+    const signedXdr = await signXdrWithWalletKit(
+      prepared.toXDR(),
+      NETWORK_PASSPHRASE,
+      session.walletId,
+      session.publicKey
+    );
+    signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
   } else {
     const signed = await freighterSignTransaction(prepared.toXDR(), {
       networkPassphrase: NETWORK_PASSPHRASE,

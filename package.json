@@ -17,6 +17,7 @@
   "dependencies": {
     "@capacitor/android": "^9.2.0",
     "@capacitor/core": "^9.2.0",
+    "@creit.tech/stellar-wallets-kit": "^2.8.0",
     "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "^17.5.0",
     "@vercel/blob": "^2.9.0",

@@ -42,14 +42,19 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { VelaLogo } from './components/VelaLogo';
 import { LandingPage } from './components/LandingPage';
+import { PasskeyGate } from './components/PasskeyGate';
 import { ReceiptModal } from './components/ReceiptModal';
 import { PitchDemo } from './components/PitchDemo';
+import { isPasskeySessionUnlocked, lockPasskeySession } from './lib/passkey';
 import {
   VELA_CONTRACT_ID,
   connectFreighterWallet,
+  connectMultiWallet,
   createDealOnChain,
+  disconnectActiveWallet,
   explorerContractUrl,
   explorerTxUrl,
   fetchAllOnChainDeals,
@@ -89,15 +94,32 @@ const TAB_PATHS: Record<TabId, string> = {
   profile: '/app/profile',
 };
 
+function isStandaloneApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (Capacitor.isNativePlatform()) return true;
+  } catch {
+    // ignore
+  }
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: minimal-ui)').matches ||
+    nav.standalone === true ||
+    document.referrer.startsWith('android-app://')
+  );
+}
+
 function readInitialRoute(): { view: ViewMode; tab: TabId } {
   const p = window.location.pathname.replace(/\/+$/, '') || '/';
-  if (p === '/pitch-demo') return { view: 'pitch', tab: 'dashboard' };
+  const standalone = isStandaloneApp();
+  if (p === '/pitch-demo' && !standalone) return { view: 'pitch', tab: 'dashboard' };
   if (p === '/app/instant') return { view: 'app', tab: 'instant' };
   if (p === '/app/deals') return { view: 'app', tab: 'deals' };
   if (p === '/app/create') return { view: 'app', tab: 'create' };
   if (p === '/app/ledger') return { view: 'app', tab: 'ledger' };
   if (p === '/app/profile') return { view: 'app', tab: 'profile' };
-  if (p === '/app') return { view: 'app', tab: 'dashboard' };
+  if (p === '/app' || standalone) return { view: 'app', tab: 'dashboard' };
   return { view: 'landing', tab: 'dashboard' };
 }
 
@@ -187,6 +209,9 @@ export default function App() {
 
   // Mobile bottom-nav "More" sheet
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+
+  // Real WebAuthn Hardware Passkey Vault Lock (zero mocks)
+  const [passkeyUnlocked, setPasskeyUnlocked] = useState<boolean>(() => isPasskeySessionUnlocked());
 
   // Quick Global FX widget (zero prefilled values)
   const [fxAmountXlm, setFxAmountXlm] = useState('');
@@ -424,20 +449,17 @@ export default function App() {
   const handleFreighter = async () => {
     setBusyAction('freighter');
     try {
-      const s = await connectFreighterWallet();
+      const s = await connectMultiWallet();
       setSession(s);
       setShowMobileFreighterGuide(false);
       setDealsScope('mine');
       setLedgerScope('mine');
-      showToast(`Connected Freighter wallet ${shortKey(s.publicKey)}`);
+      showToast(`Connected Stellar wallet ${shortKey(s.publicKey)}`);
       await refreshChain(s);
     } catch (err) {
-      if (err instanceof Error && err.message === 'MOBILE_FREIGHTER_HANDOFF') {
-        setShowMobileFreighterGuide(true);
-        // Attempt native Freighter Mobile deep link cleanly
-        window.location.href = `freighter://`;
-      } else {
-        showToast(err instanceof Error ? err.message : 'Freighter connection failed');
+      const msg = err instanceof Error ? err.message : 'Wallet connection cancelled';
+      if (!msg.toLowerCase().includes('closed') && !msg.toLowerCase().includes('cancel')) {
+        showToast(msg);
       }
     } finally {
       setBusyAction(null);
@@ -445,10 +467,16 @@ export default function App() {
   };
 
   const handleDisconnect = () => {
-    saveSession(null);
+    void disconnectActiveWallet();
     setSession(null);
     setRevealSecret(false);
     showToast('Disconnected wallet');
+  };
+
+  const handleLockVault = () => {
+    lockPasskeySession();
+    setPasskeyUnlocked(false);
+    setMobileMoreOpen(false);
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -732,11 +760,11 @@ export default function App() {
     })}`;
   }, [fxAmountXlm, fxTarget, xlmUsdRate, fxRates]);
 
-  if (view === 'pitch') {
+  if (view === 'pitch' && !isStandaloneApp()) {
     return <PitchDemo onLaunchApp={() => setView('app')} />;
   }
 
-  if (view === 'landing') {
+  if (view === 'landing' && !isStandaloneApp()) {
     return (
       <LandingPage
         onLaunchApp={() => setView('app')}
@@ -745,6 +773,11 @@ export default function App() {
         onToggleDarkMode={() => setDarkMode((v) => !v)}
       />
     );
+  }
+
+  // Strict Hardware Passkey Gate: nobody enters the Vela app without real WebAuthn verification
+  if (!passkeyUnlocked) {
+    return <PasskeyGate onUnlocked={() => setPasskeyUnlocked(true)} />;
   }
 
   const navItems: Array<{ id: TabId; label: string; short: string; icon: typeof Home }> = [
@@ -764,7 +797,11 @@ export default function App() {
       <aside className="hidden lg:flex sticky top-0 h-screen w-64 shrink-0 flex-col justify-between border-r border-white/10 bg-[#06060C] px-4 py-6 text-white overflow-y-auto">
         <div className="space-y-7">
           <div className="px-2 flex items-center justify-between">
-            <button type="button" onClick={() => setView('landing')} className="hover:opacity-90">
+            <button
+              type="button"
+              onClick={() => (isStandaloneApp() ? setTab('dashboard') : setView('landing'))}
+              className="hover:opacity-90"
+            >
               <VelaLogo size="md" light />
             </button>
             <span className="rounded-full bg-[#6052D8]/25 border border-[#7C6AF6]/40 px-2.5 py-0.5 text-[10px] font-bold text-[#C4B5FD]">
@@ -877,6 +914,16 @@ export default function App() {
                 {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
               </button>
 
+              <button
+                type="button"
+                onClick={handleLockVault}
+                aria-label="Lock Vela Vault"
+                className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-600 hover:text-[#6C5CE7] transition"
+                title="Lock Vault (Require Passkey)"
+              >
+                <Lock className="h-4 w-4" />
+              </button>
+
               {session ? (
                 <div className="flex items-center gap-2">
                   {session.balanceXlm < 100 && (
@@ -981,10 +1028,12 @@ export default function App() {
                     type="button"
                     onClick={handleFreighter}
                     disabled={busyAction === 'freighter'}
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-white py-3.5 text-sm font-extrabold text-slate-900 hover:bg-[#F1EFFD] transition"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl vela-gradient py-3.5 text-sm font-extrabold text-white shadow-lg shadow-[#6052D8]/25 hover:opacity-95 transition"
                   >
-                    <Wallet className="h-4 w-4 text-[#6C5CE7]" />
-                    {busyAction === 'freighter' ? 'Connecting Freighter…' : 'Connect Freighter Wallet'}
+                    <Wallet className="h-4 w-4 text-white" />
+                    {busyAction === 'freighter'
+                      ? 'Opening Wallet Selector…'
+                      : 'Connect Stellar Wallet (Freighter, LOBSTR, Albedo, xBull…)'}
                   </button>
 
                   {showMobileFreighterGuide && (
