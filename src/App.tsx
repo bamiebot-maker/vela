@@ -2389,7 +2389,7 @@ export default function App() {
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[#ECEEF6] bg-white/95 backdrop-blur-md lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-[#ECEEF6] bg-white/95 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md lg:hidden">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -2398,12 +2398,12 @@ export default function App() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-bold ${
+              className={`flex flex-col items-center justify-center gap-0.5 px-0.5 py-2.5 text-[10px] font-bold transition ${
                 active ? 'text-[#6052D8]' : 'text-slate-400'
               }`}
             >
-              <Icon className="h-4 w-4" />
-              <span>{item.short}</span>
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="truncate max-w-full">{item.short}</span>
             </button>
           );
         })}
