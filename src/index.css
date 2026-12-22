@@ -33,10 +33,12 @@ html.dark .vela-card {
 
 /* Global dark mode surface & text harmonization for Vela light utility classes */
 html.dark .bg-white,
+html.dark .bg-white\/95,
 html.dark .bg-white\/90,
 html.dark .bg-white\/85,
-html.dark .bg-white\/80 {
-  background-color: #0d0b18 !important;
+html.dark .bg-white\/80,
+html.dark .bg-white\/70 {
+  background-color: rgba(13, 11, 24, 0.96) !important;
 }
 
 html.dark .bg-\[\#FAF9F5\],
@@ -47,8 +49,25 @@ html.dark .bg-slate-50 {
 }
 
 html.dark .bg-\[\#F1EFFD\],
-html.dark .bg-\[\#EEF0FF\] {
-  background-color: rgba(108, 92, 231, 0.16) !important;
+html.dark .bg-\[\#EEF0FF\],
+html.dark .bg-indigo-50 {
+  background-color: rgba(108, 92, 231, 0.18) !important;
+}
+
+html.dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+
+html.dark .bg-rose-50 {
+  background-color: rgba(244, 63, 94, 0.16) !important;
+}
+
+html.dark .bg-sky-50 {
+  background-color: rgba(56, 189, 248, 0.16) !important;
 }
 
 html.dark .bg-slate-100 {
@@ -57,24 +76,69 @@ html.dark .bg-slate-100 {
 
 html.dark .border-slate-100,
 html.dark .border-slate-200,
+html.dark .border-indigo-100,
+html.dark .border-indigo-200,
+html.dark .border-emerald-200,
+html.dark .border-amber-200,
+html.dark .border-rose-200,
 html.dark .border-\[\#E9E6F4\],
 html.dark .border-\[\#ECEEF6\] {
-  border-color: #231e3a !important;
+  border-color: #262040 !important;
 }
 
 html.dark .text-slate-900,
-html.dark .text-slate-800 {
+html.dark .text-slate-800,
+html.dark .text-\[\#0B0B14\],
+html.dark .text-\[\#0F172A\] {
   color: #f8fafc !important;
 }
 
 html.dark .text-slate-700,
 html.dark .text-slate-600 {
-  color: #cbd5e1 !important;
+  color: #d8dce8 !important;
 }
 
 html.dark .text-slate-500,
 html.dark .text-slate-400 {
-  color: #94a3b8 !important;
+  color: #9ca3b8 !important;
+}
+
+html.dark .text-\[\#6052D8\],
+html.dark .text-\[\#6C5CE7\] {
+  color: #b7a9ff !important;
+}
+
+html.dark .text-emerald-700,
+html.dark .text-emerald-600 {
+  color: #6ee7b7 !important;
+}
+
+html.dark .text-amber-700,
+html.dark .text-amber-600 {
+  color: #fcd34d !important;
+}
+
+html.dark .text-rose-700,
+html.dark .text-rose-600 {
+  color: #fda4af !important;
+}
+
+/* Preserve crisp dark text inside intentional white/cream landing sections even when dark mode is enabled */
+html.dark .vela-surface-light,
+html.dark .vela-surface-light .text-\[\#0B0B14\],
+html.dark .vela-surface-cream,
+html.dark .vela-surface-cream .text-\[\#0B0B14\] {
+  color: #0b0b14 !important;
+}
+
+html.dark .vela-surface-light .bg-white,
+html.dark .vela-surface-cream .bg-white {
+  background-color: #ffffff !important;
+}
+
+html.dark .vela-surface-light .text-\[\#6052D8\],
+html.dark .vela-surface-cream .text-\[\#6052D8\] {
+  color: #6052d8 !important;
 }
 
 html.dark input,
