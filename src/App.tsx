@@ -22,6 +22,7 @@ import {
   Globe,
   Home,
   KeyRound,
+  LayoutGrid,
   ListChecks,
   Lock,
   LogOut,
@@ -38,6 +39,7 @@ import {
   UserCheck,
   Users,
   Wallet,
+  X,
   Zap,
 } from 'lucide-react';
 import { VelaLogo } from './components/VelaLogo';
@@ -182,6 +184,9 @@ export default function App() {
       // ignore
     }
   }, [darkMode]);
+
+  // Mobile bottom-nav "More" sheet
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   // Quick Global FX widget (zero prefilled values)
   const [fxAmountXlm, setFxAmountXlm] = useState('');
@@ -2388,25 +2393,88 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-[#ECEEF6] bg-white/95 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md lg:hidden">
-        {navItems.map((item) => {
+      {/* Mobile "More" Slide-Up Sheet */}
+      {mobileMoreOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={() => setMobileMoreOpen(false)}
+            className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+          />
+          <div className="absolute inset-x-3 bottom-20 rounded-3xl border border-[#E9E6F4] bg-white p-4 shadow-2xl">
+            <div className="flex items-center justify-between px-1 pb-3 border-b border-[#ECEEF6]">
+              <span className="font-syne text-sm font-bold text-[#0B0B14]">More Tools</span>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-2">
+              {navItems.slice(3).map((item) => {
+                const Icon = item.icon;
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.id);
+                      setMobileMoreOpen(false);
+                    }}
+                    className={`flex items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${
+                      active
+                        ? 'bg-[#6052D8] text-white shadow-md shadow-[#6052D8]/25'
+                        : 'bg-[#FAF9F5] text-slate-800 hover:bg-[#F1EFFD]'
+                    }`}
+                  >
+                    <Icon className={`h-4 w-4 ${active ? 'text-white' : 'text-[#6052D8]'}`} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Bottom Navigation (3 Primary Tabs + More) */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[#ECEEF6] bg-white/95 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md lg:hidden">
+        {navItems.slice(0, 3).map((item) => {
           const Icon = item.icon;
-          const active = tab === item.id;
+          const active = tab === item.id && !mobileMoreOpen;
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 px-0.5 py-2.5 text-[10px] font-bold transition ${
+              onClick={() => {
+                setTab(item.id);
+                setMobileMoreOpen(false);
+              }}
+              className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold transition ${
                 active ? 'text-[#6052D8]' : 'text-slate-400'
               }`}
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate max-w-full">{item.short}</span>
+              <Icon className="h-4.5 w-4.5 shrink-0" />
+              <span>{item.short}</span>
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen((v) => !v)}
+          className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold transition ${
+            mobileMoreOpen || ['create', 'ledger', 'profile'].includes(tab)
+              ? 'text-[#6052D8]'
+              : 'text-slate-400'
+          }`}
+        >
+          <LayoutGrid className="h-4.5 w-4.5 shrink-0" />
+          <span>More</span>
+        </button>
       </nav>
 
       {/* Toast Notification */}
