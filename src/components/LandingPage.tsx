@@ -169,6 +169,35 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [activeFlow, setActiveFlow] = useState(0);
   const [activeCode, setActiveCode] = useState(0);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [installHint, setInstallHint] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (installPrompt) {
+      installPrompt.prompt();
+      const choice = await installPrompt.userChoice.catch(() => null);
+      if (choice?.outcome === 'accepted') {
+        setInstallHint('Vela is installing to your home screen!');
+      }
+      setInstallPrompt(null);
+      return;
+    }
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    setInstallHint(
+      isIos
+        ? 'On iPhone/iPad: tap the Share button in Safari, then tap "Add to Home Screen".'
+        : 'Open your browser menu (⋮) and tap "Install app" or "Add to Home screen" to install Vela.'
+    );
+  };
 
   const splits = [
     { label: 'Lead Engineer', loc: 'Lagos · NGN', pct: 50, dot: '#6C5CE7' },
@@ -207,12 +236,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <a href="#teams" className="hover:text-white transition">
               For Teams
             </a>
-            <a
-              href="https://github.com/bamiebot-maker/vela/releases/latest/download/Vela-v1.0.0.apk"
+            <button
+              type="button"
+              onClick={handleInstallApp}
               className="hover:text-white transition"
             >
-              Android App
-            </a>
+              Install App
+            </button>
             <a
               href={explorerContractUrl()}
               target="_blank"
@@ -353,19 +383,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </span>
             </button>
 
-            <a
-              href="https://github.com/bamiebot-maker/vela/releases/latest/download/Vela-v1.0.0.apk"
+            <button
+              type="button"
+              onClick={handleInstallApp}
               className="inline-flex items-center gap-2.5 rounded-full border border-white/20 bg-white/[0.06] px-7 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/[0.12]"
             >
               <Download className="h-4 w-4 text-[#A78BFA]" />
-              Download for Android
-            </a>
+              Install Mobile App
+            </button>
           </div>
+
+          {installHint && (
+            <div className="mx-auto mt-4 max-w-md rounded-2xl border border-[#8B7BFF]/40 bg-[#6052D8]/20 px-4 py-2.5 text-xs font-medium text-white backdrop-blur-md">
+              {installHint}
+            </div>
+          )}
 
           <p className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/55">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-[#8B5CF6]" />
-              Direct APK download · v1.0.0
+              Installable on Android &amp; iOS · v1.0.0
             </span>
             <span>·</span>
             <span>Non-custodial Freighter &amp; Lobstr</span>
