@@ -212,34 +212,57 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   };
 
   return (
-    <div className="font-urbanist min-h-screen bg-[#06060C] text-white overflow-x-clip selection:bg-[#6C5CE7] selection:text-white">
+    <div
+      className={`font-urbanist min-h-screen overflow-x-clip selection:bg-[#6C5CE7] selection:text-white transition-colors duration-300 ${
+        darkMode ? 'bg-[#06060C] text-white' : 'bg-[#FAF9F5] text-[#0B0B14]'
+      }`}
+    >
       {/* ================================================================= */}
-      {/* 1. FLOATING OBSIDIAN HEADER (Fundable-style pill CTA)              */}
+      {/* 1. FLOATING HEADER (Adapts cleanly between Dark & Light mode)      */}
       {/* ================================================================= */}
-      <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#06060C]/80 backdrop-blur-xl">
+      <header
+        className={`fixed inset-x-0 top-0 z-50 border-b backdrop-blur-xl transition-colors duration-300 ${
+          darkMode
+            ? 'border-white/10 bg-[#06060C]/80'
+            : 'border-[#E9E6F4] bg-white/85'
+        }`}
+      >
         <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between px-5 sm:px-8">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
             className="flex items-center text-left"
           >
-            <VelaLogo size="md" light />
+            <VelaLogo size="md" light={darkMode} />
           </button>
 
-          <nav className="hidden md:flex items-center gap-8 text-[15px] font-medium text-white/75">
-            <a href="#features" className="hover:text-white transition">
+          <nav
+            className={`hidden md:flex items-center gap-8 text-[15px] font-medium ${
+              darkMode ? 'text-white/75' : 'text-[#4B5563]'
+            }`}
+          >
+            <a
+              href="#features"
+              className={darkMode ? 'hover:text-white transition' : 'hover:text-[#0B0B14] transition'}
+            >
               Features
             </a>
-            <a href="#simulator" className="hover:text-white transition">
+            <a
+              href="#simulator"
+              className={darkMode ? 'hover:text-white transition' : 'hover:text-[#0B0B14] transition'}
+            >
               Split Simulator
             </a>
-            <a href="#teams" className="hover:text-white transition">
+            <a
+              href="#teams"
+              className={darkMode ? 'hover:text-white transition' : 'hover:text-[#0B0B14] transition'}
+            >
               For Teams
             </a>
             <button
               type="button"
               onClick={handleInstallApp}
-              className="hover:text-white transition"
+              className={darkMode ? 'hover:text-white transition' : 'hover:text-[#0B0B14] transition'}
             >
               Install App
             </button>
@@ -247,7 +270,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               href={explorerContractUrl()}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 hover:text-white transition"
+              className={`inline-flex items-center gap-1.5 transition ${
+                darkMode ? 'hover:text-white' : 'hover:text-[#0B0B14]'
+              }`}
             >
               Soroban Contract <ExternalLink className="h-3.5 w-3.5 opacity-70" />
             </a>
@@ -259,8 +284,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 type="button"
                 onClick={onToggleDarkMode}
                 aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-white/80 hover:bg-white/10 hover:text-white transition"
-                title={darkMode ? 'App Light mode' : 'App Dark mode'}
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-full border transition ${
+                  darkMode
+                    ? 'border-white/15 bg-white/5 text-white/80 hover:bg-white/10 hover:text-white'
+                    : 'border-[#E2DCF7] bg-[#F5F3FF] text-[#6052D8] hover:bg-[#EBE6FF]'
+                }`}
+                title={darkMode ? 'Switch to Light mode' : 'Switch to Dark mode'}
               >
                 {darkMode ? <Sun className="h-4 w-4 text-amber-300" /> : <Moon className="h-4 w-4" />}
               </button>
@@ -268,10 +297,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={onLaunchApp}
-              className="vela-pill-white group inline-flex items-center gap-3 rounded-full py-1.5 pl-5 pr-1.5 text-sm font-semibold shadow-lg shadow-black/30 transition hover:scale-[1.02]"
+              className={`group inline-flex items-center gap-3 rounded-full py-1.5 pl-5 pr-1.5 text-sm font-semibold shadow-lg transition hover:scale-[1.02] ${
+                darkMode
+                  ? 'vela-pill-white shadow-black/30'
+                  : 'bg-[#0B0B14] text-white shadow-[#6052D8]/15'
+              }`}
             >
               <span>Launch App</span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0A0A0F] text-white transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+              <span
+                className={`flex h-8 w-8 items-center justify-center rounded-full transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
+                  darkMode ? 'bg-[#0A0A0F] text-white' : 'bg-white text-[#0B0B14]'
+                }`}
+              >
                 <ArrowUpRight className="h-4 w-4" />
               </span>
             </button>
@@ -280,55 +317,35 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </header>
 
       {/* ================================================================= */}
-      {/* 2. DRAMATIC DARK ARCHITECTURAL HERO                                */}
+      {/* 2. ARCHITECTURAL HERO (Dark Obsidian OR Light Editorial Ivory)     */}
       {/* ================================================================= */}
-      <section className="relative flex min-h-[92vh] items-center justify-center overflow-hidden bg-[#06060C] pt-[96px] pb-24">
-        {/* Layered Obsidian & Royal-Violet Curved Glass Architectural Facade */}
+      <section
+        className={`relative flex min-h-[92vh] items-center justify-center overflow-hidden pt-[96px] pb-24 transition-colors duration-300 ${
+          darkMode ? 'bg-[#06060C]' : 'bg-[#FAF9F5]'
+        }`}
+      >
         <div
           className="pointer-events-none absolute inset-0"
           style={{
-            background:
-              'radial-gradient(ellipse 75% 60% at 14% 88%, rgba(108, 92, 231, 0.42), transparent 62%), radial-gradient(ellipse 68% 58% at 88% 22%, rgba(96, 82, 216, 0.36), transparent 58%), radial-gradient(ellipse 50% 45% at 50% 45%, rgba(20, 16, 46, 0.72), #06060C 78%)',
+            background: darkMode
+              ? 'radial-gradient(ellipse 75% 60% at 14% 88%, rgba(108, 92, 231, 0.42), transparent 62%), radial-gradient(ellipse 68% 58% at 88% 22%, rgba(96, 82, 216, 0.36), transparent 58%), radial-gradient(ellipse 50% 45% at 50% 45%, rgba(20, 16, 46, 0.72), #06060C 78%)'
+              : 'radial-gradient(ellipse 75% 60% at 14% 88%, rgba(124, 106, 246, 0.22), transparent 62%), radial-gradient(ellipse 68% 58% at 88% 22%, rgba(96, 82, 216, 0.18), transparent 58%), linear-gradient(180deg, #FAF9F5 0%, #F3F0FF 65%, #FFFFFF 100%)',
           }}
         />
         <svg
-          className="pointer-events-none absolute inset-0 h-full w-full"
+          className={`pointer-events-none absolute inset-0 h-full w-full ${
+            darkMode ? 'opacity-100' : 'opacity-45'
+          }`}
           viewBox="0 0 1440 900"
           fill="none"
           preserveAspectRatio="xMidYMid slice"
           aria-hidden="true"
         >
-          {/* Left sweeping curved glass skyscraper wing */}
-          <path
-            d="M-80 220 Q 320 460 540 960 L -80 960 Z"
-            fill="url(#wingLeft)"
-            opacity="0.72"
-          />
-          <path
-            d="M-80 220 Q 320 460 540 960"
-            stroke="url(#rimLight)"
-            strokeWidth="2.5"
-            opacity="0.7"
-          />
-          <path
-            d="M-80 350 Q 250 560 440 960"
-            stroke="#A78BFA"
-            strokeWidth="1"
-            opacity="0.25"
-          />
-          {/* Right towering architectural glass curve */}
-          <path
-            d="M1040 -40 Q 980 460 1120 960 L 1520 960 L 1520 -40 Z"
-            fill="url(#wingRight)"
-            opacity="0.78"
-          />
-          <path
-            d="M1040 -40 Q 980 460 1120 960"
-            stroke="url(#rimLight)"
-            strokeWidth="2.2"
-            opacity="0.65"
-          />
-          {/* Subtle glass facade grid lines on right tower */}
+          <path d="M-80 220 Q 320 460 540 960 L -80 960 Z" fill="url(#wingLeft)" opacity="0.72" />
+          <path d="M-80 220 Q 320 460 540 960" stroke="url(#rimLight)" strokeWidth="2.5" opacity="0.7" />
+          <path d="M-80 350 Q 250 560 440 960" stroke="#A78BFA" strokeWidth="1" opacity="0.25" />
+          <path d="M1040 -40 Q 980 460 1120 960 L 1520 960 L 1520 -40 Z" fill="url(#wingRight)" opacity="0.78" />
+          <path d="M1040 -40 Q 980 460 1120 960" stroke="url(#rimLight)" strokeWidth="2.2" opacity="0.65" />
           <path d="M1140 -40 Q 1090 460 1230 960" stroke="#C4B5FD" strokeWidth="0.9" opacity="0.16" />
           <path d="M1260 -40 Q 1220 460 1350 960" stroke="#C4B5FD" strokeWidth="0.9" opacity="0.14" />
           <path d="M1010 260 L 1500 200" stroke="#C4B5FD" strokeWidth="0.8" opacity="0.12" />
@@ -336,37 +353,57 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <path d="M1050 700 L 1500 650" stroke="#C4B5FD" strokeWidth="0.8" opacity="0.12" />
           <defs>
             <linearGradient id="wingLeft" x1="0" y1="220" x2="520" y2="900" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#3B2D7A" stopOpacity="0.55" />
-              <stop offset="55%" stopColor="#1B1438" stopOpacity="0.85" />
-              <stop offset="100%" stopColor="#080712" stopOpacity="0.98" />
+              <stop offset="0%" stopColor={darkMode ? '#3B2D7A' : '#C4B5FD'} stopOpacity="0.55" />
+              <stop offset="55%" stopColor={darkMode ? '#1B1438' : '#DDD6FE'} stopOpacity="0.75" />
+              <stop offset="100%" stopColor={darkMode ? '#080712' : '#FAF9F5'} stopOpacity="0.95" />
             </linearGradient>
             <linearGradient id="wingRight" x1="1000" y1="0" x2="1440" y2="900" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#43348A" stopOpacity="0.5" />
-              <stop offset="50%" stopColor="#1A1533" stopOpacity="0.82" />
-              <stop offset="100%" stopColor="#06060C" stopOpacity="0.96" />
+              <stop offset="0%" stopColor={darkMode ? '#43348A' : '#C4B5FD'} stopOpacity="0.5" />
+              <stop offset="50%" stopColor={darkMode ? '#1A1533' : '#E9D5FF'} stopOpacity="0.72" />
+              <stop offset="100%" stopColor={darkMode ? '#06060C' : '#FFFFFF'} stopOpacity="0.95" />
             </linearGradient>
             <linearGradient id="rimLight" x1="0" y1="0" x2="1440" y2="900" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#C4B5FD" stopOpacity="0.15" />
-              <stop offset="45%" stopColor="#A78BFA" stopOpacity="0.85" />
+              <stop offset="45%" stopColor={darkMode ? '#A78BFA' : '#6052D8'} stopOpacity="0.85" />
               <stop offset="100%" stopColor="#6052D8" stopOpacity="0.2" />
             </linearGradient>
           </defs>
         </svg>
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#06060C]/65 via-transparent to-[#06060C]" />
+        <div
+          className={`pointer-events-none absolute inset-0 bg-gradient-to-b ${
+            darkMode
+              ? 'from-[#06060C]/65 via-transparent to-[#06060C]'
+              : 'from-[#FAF9F5]/55 via-transparent to-white'
+          }`}
+        />
 
         <div className="relative z-10 mx-auto max-w-5xl px-5 text-center sm:px-8">
-          <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-4 py-1.5 text-xs font-semibold tracking-wide text-white/85 backdrop-blur-md">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+          <div
+            className={`mb-7 inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-semibold tracking-wide backdrop-blur-md ${
+              darkMode
+                ? 'border-white/15 bg-white/[0.06] text-white/85'
+                : 'border-[#D8D0FA] bg-white/85 text-[#4C3BB3] shadow-sm'
+            }`}
+          >
+            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             Live on Stellar Soroban Testnet · Full Orbit 2026
           </div>
 
-          <h1 className="font-syne text-5xl font-medium leading-[1.03] tracking-[-0.03em] text-white sm:text-7xl lg:text-[84px]">
+          <h1
+            className={`font-syne text-5xl font-medium leading-[1.03] tracking-[-0.03em] sm:text-7xl lg:text-[84px] ${
+              darkMode ? 'text-white' : 'text-[#0B0B14]'
+            }`}
+          >
             Split money globally.
             <br />
             On your terms.
           </h1>
 
-          <p className="mx-auto mt-7 max-w-2xl text-base leading-relaxed text-white/75 sm:text-lg">
+          <p
+            className={`mx-auto mt-7 max-w-2xl text-base leading-relaxed sm:text-lg ${
+              darkMode ? 'text-white/75' : 'text-[#4B5563]'
+            }`}
+          >
             Vela gives remote teams, agencies, and builders the tools to split payouts, lock
             milestone escrow, and settle straight to every Stellar wallet in 5 seconds.
           </p>
@@ -375,10 +412,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={onLaunchApp}
-              className="vela-pill-white group inline-flex items-center gap-4 rounded-full py-2 pl-7 pr-2 text-base font-semibold shadow-2xl shadow-[#6C5CE7]/25 transition hover:scale-[1.02]"
+              className={`group inline-flex items-center gap-4 rounded-full py-2 pl-7 pr-2 text-base font-semibold shadow-2xl transition hover:scale-[1.02] ${
+                darkMode
+                  ? 'vela-pill-white shadow-[#6C5CE7]/25'
+                  : 'bg-[#0B0B14] text-white shadow-[#6052D8]/20'
+              }`}
             >
               <span>Open Vela App</span>
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0A0A0F] text-white transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+              <span
+                className={`flex h-10 w-10 items-center justify-center rounded-full transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
+                  darkMode ? 'bg-[#0A0A0F] text-white' : 'bg-white text-[#0B0B14]'
+                }`}
+              >
                 <ArrowUpRight className="h-5 w-5" />
               </span>
             </button>
@@ -386,22 +431,36 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={handleInstallApp}
-              className="inline-flex items-center gap-2.5 rounded-full border border-white/20 bg-white/[0.06] px-7 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/[0.12]"
+              className={`inline-flex items-center gap-2.5 rounded-full border px-7 py-3.5 text-sm font-semibold backdrop-blur-md transition ${
+                darkMode
+                  ? 'border-white/20 bg-white/[0.06] text-white hover:bg-white/[0.12]'
+                  : 'border-[#D8D0FA] bg-white/90 text-[#0B0B14] hover:bg-[#F3F0FF]'
+              }`}
             >
-              <Download className="h-4 w-4 text-[#A78BFA]" />
+              <Download className={`h-4 w-4 ${darkMode ? 'text-[#A78BFA]' : 'text-[#6052D8]'}`} />
               Install Mobile App
             </button>
           </div>
 
           {installHint && (
-            <div className="mx-auto mt-4 max-w-md rounded-2xl border border-[#8B7BFF]/40 bg-[#6052D8]/20 px-4 py-2.5 text-xs font-medium text-white backdrop-blur-md">
+            <div
+              className={`mx-auto mt-4 max-w-md rounded-2xl border px-4 py-2.5 text-xs font-medium backdrop-blur-md ${
+                darkMode
+                  ? 'border-[#8B7BFF]/40 bg-[#6052D8]/20 text-white'
+                  : 'border-[#C4B5FD] bg-[#F3F0FF] text-[#3B2B9E]'
+              }`}
+            >
               {installHint}
             </div>
           )}
 
-          <p className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-white/55">
+          <p
+            className={`mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs ${
+              darkMode ? 'text-white/55' : 'text-[#6B7280]'
+            }`}
+          >
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#8B5CF6]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#6052D8]" />
               Installable on Android &amp; iOS · v1.0.0
             </span>
             <span>·</span>
