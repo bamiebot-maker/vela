@@ -47,6 +47,7 @@ import { VelaLogo } from './components/VelaLogo';
 import { LandingPage } from './components/LandingPage';
 import { PasskeyGate } from './components/PasskeyGate';
 import { ReceiptModal } from './components/ReceiptModal';
+import { SheetPayrollPanel } from './components/SheetPayrollPanel';
 import { PitchDemo } from './components/PitchDemo';
 import { isPasskeySessionUnlocked, lockPasskeySession } from './lib/passkey';
 import {
@@ -218,6 +219,7 @@ export default function App() {
   const [fxTarget, setFxTarget] = useState<'USD' | 'EUR' | 'GBP' | 'NGN' | 'KES'>('EUR');
 
   // Instant Split state (zero prefilled values — 1-click direct wallet-to-wallet settlement)
+  const [instantMode, setInstantMode] = useState<'split' | 'sheet'>('split');
   const [instantAmountXlm, setInstantAmountXlm] = useState('');
   const [instantMemo, setInstantMemo] = useState('');
   const [instantRecipients, setInstantRecipients] = useState<
@@ -1147,9 +1149,47 @@ export default function App() {
                 </div>
               )}
 
-              {/* ==================== INSTANT SPLIT (DIRECT WALLET-TO-WALLET PAYOUT) ==================== */}
+              {/* ==================== INSTANT SPLIT & GOOGLE SHEETS BULK PAYROLL ==================== */}
               {tab === 'instant' && (
-                <form onSubmit={handleSendInstantSplit} className="max-w-3xl mx-auto space-y-5">
+                <div className="max-w-3xl mx-auto space-y-4">
+                  {/* Mode Switcher: Percentage Split vs Google Sheets / CSV Bulk (Up to 50 Wallets) */}
+                  <div className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 shadow-xs">
+                    <button
+                      type="button"
+                      onClick={() => setInstantMode('split')}
+                      className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                        instantMode === 'split'
+                          ? 'bg-[#6052D8] text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      % Percentage Split
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInstantMode('sheet')}
+                      className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                        instantMode === 'sheet'
+                          ? 'bg-[#6052D8] text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Google Sheets / CSV Bulk (Up to 50)
+                    </button>
+                  </div>
+
+                  {instantMode === 'sheet' ? (
+                    <SheetPayrollPanel
+                      session={session}
+                      xlmUsdRate={xlmUsdRate}
+                      onPaid={async (updatedLog, msg) => {
+                        setTxLog(updatedLog);
+                        showToast(msg);
+                        await refreshChain(session);
+                      }}
+                    />
+                  ) : (
+                <form onSubmit={handleSendInstantSplit} className="space-y-5">
                   <div className="vela-card rounded-3xl p-6 space-y-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
@@ -1344,6 +1384,8 @@ export default function App() {
                     </button>
                   </div>
                 </form>
+                  )}
+                </div>
               )}
 
               {/* ==================== DASHBOARD (100% WALLET-SCOPED!) ==================== */}
