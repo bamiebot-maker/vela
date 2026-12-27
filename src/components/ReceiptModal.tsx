@@ -151,9 +151,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ tx, deal, xlmUsdRate
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 font-mono font-bold text-[#5B67F1] hover:underline"
-                  title="Instant 0-second live lookup on Stellar Lab"
+                  title="Instant 0-second live proof on Stellar Horizon"
                 >
-                  Stellar Lab ({shortKey(tx.txHash, 6, 4)}) <ExternalLink className="h-3 w-3" />
+                  Horizon Live ({shortKey(tx.txHash, 6, 4)}) <ExternalLink className="h-3 w-3" />
                 </a>
                 <a
                   href={stellarExpertTxUrl(tx.txHash)}
