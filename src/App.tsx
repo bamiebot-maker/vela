@@ -901,9 +901,9 @@ export default function App() {
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-8">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 border-b border-[#ECEEF6] bg-white/90 backdrop-blur-md px-4 sm:px-7 py-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 border-b border-[#ECEEF6] bg-white/95 backdrop-blur-md px-3.5 sm:px-7 py-2.5 sm:py-3.5">
+          <div className="flex flex-nowrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0 shrink-0">
               <div className="lg:hidden">
                 <VelaLogo size="sm" />
               </div>
@@ -923,15 +923,15 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowVelaTour(true)}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#ECEEF6] bg-[#F6F7FC] px-2.5 py-2 text-xs font-bold text-slate-700 hover:border-[#6052D8] transition"
+                className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-[#ECEEF6] bg-[#F6F7FC] px-2.5 py-2 text-xs font-bold text-slate-700 hover:border-[#6052D8] transition"
                 title="Open 4-step Vela Guide"
               >
                 <HelpCircle className="h-3.5 w-3.5 text-[#6052D8]" />
-                <span className="hidden sm:inline">Guide</span>
+                <span>Guide</span>
               </button>
               {session && (
                 <>
@@ -949,7 +949,7 @@ export default function App() {
                     type="button"
                     onClick={() => refreshChain()}
                     disabled={loadingChain}
-                    className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-500 hover:text-[#6C5CE7] transition"
+                    className="hidden sm:inline-flex rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-500 hover:text-[#6C5CE7] transition"
                     title="Refresh live Stellar Testnet state"
                   >
                     <RefreshCw className={`h-4 w-4 ${loadingChain ? 'animate-spin' : ''}`} />
@@ -971,44 +971,45 @@ export default function App() {
                 type="button"
                 onClick={handleLockVault}
                 aria-label="Lock Vela Vault"
-                className="rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-600 hover:text-[#6C5CE7] transition"
+                className="hidden sm:inline-flex rounded-xl border border-[#ECEEF6] bg-white p-2 text-slate-600 hover:text-[#6C5CE7] transition"
                 title="Lock Vault (Require Passkey)"
               >
                 <Lock className="h-4 w-4" />
               </button>
 
               {session ? (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   {session.balanceXlm < 100 && (
                     <button
                       type="button"
                       onClick={handleFundConnectedWallet}
                       disabled={busyAction === 'fund_connected'}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 transition"
+                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 transition"
                       title="Fund your connected Freighter/Stellar Testnet wallet via Friendbot"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
-                      {busyAction === 'fund_connected' ? 'Funding…' : 'Fund +10k XLM'}
+                      <span className="hidden sm:inline">{busyAction === 'fund_connected' ? 'Funding…' : 'Fund +10k XLM'}</span>
+                      <span className="sm:hidden">+10k</span>
                     </button>
                   )}
-                  <div className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-[#F1EFFD] px-3 py-1.5">
+                  <div className="flex items-center gap-1.5 sm:gap-2 rounded-xl border border-indigo-100 bg-[#F1EFFD] px-2.5 sm:px-3 py-1 sm:py-1.5">
                     <button
                       type="button"
                       onClick={() => setTab('profile')}
                       className="text-right hover:opacity-80 transition"
                       title="Open Profile & Wallet Settings"
                     >
-                      <div className="font-mono text-[11px] font-bold text-[#6052D8]">
+                      <div className="font-mono text-[11px] font-bold text-[#6052D8] whitespace-nowrap">
                         {session.balanceXlm.toLocaleString()} XLM
                       </div>
-                      <div className="font-mono text-[10px] text-slate-600">
-                        {myProfile ? `@${myProfile.handle}` : shortKey(session.publicKey, 5, 4)}
+                      <div className="font-mono text-[10px] text-slate-600 truncate max-w-[92px] sm:max-w-none">
+                        {myProfile ? `@${myProfile.handle}` : shortKey(session.publicKey, 4, 4)}
                       </div>
                     </button>
                     <button
                       type="button"
                       onClick={() => copyText(session.publicKey, 'Wallet Address')}
-                      className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#6052D8] transition"
+                      className="hidden sm:inline-flex rounded-lg p-1 text-slate-500 hover:bg-white hover:text-[#6052D8] transition"
                       title="Copy Stellar Public Key"
                     >
                       {copiedKey === 'Wallet Address' ? (
