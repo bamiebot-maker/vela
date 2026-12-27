@@ -7,7 +7,6 @@ import {
   ExternalLink,
   Info,
   RefreshCw,
-  Search,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
@@ -78,18 +77,17 @@ export const FiatRampPanel: React.FC<FiatRampPanelProps> = ({
     return usdVal * fx.perUsd;
   }, [amount, assetCode, xlmUsdRate, fx.perUsd]);
 
-  const handleResolveAccount = async () => {
+  const handleResolveAccount = async (targetBank = bankCode, targetAcc = accountNumber, signal?: AbortSignal) => {
     setBankError(null);
     setResolvedName(null);
-    const digits = accountNumber.replace(/\D/g, '');
-    if (digits.length !== 10 || !bankCode) {
-      setBankError('Select a bank and enter a 10-digit NUBAN account number.');
-      return;
-    }
+    const digits = targetAcc.replace(/\D/g, '');
+    if (digits.length !== 10 || !targetBank) return;
+
     setResolvingBank(true);
     try {
       const res = await fetch(
-        `/api/paystack/resolve?account_number=${encodeURIComponent(digits)}&bank_code=${encodeURIComponent(bankCode)}`
+        `/api/paystack/resolve?account_number=${encodeURIComponent(digits)}&bank_code=${encodeURIComponent(targetBank)}`,
+        { signal }
       );
       const data = (await res.json()) as { accountName?: string; error?: string };
       if (!res.ok || !data.accountName) {
@@ -97,13 +95,33 @@ export const FiatRampPanel: React.FC<FiatRampPanelProps> = ({
         return;
       }
       setResolvedName(data.accountName);
-      onToast(`Verified bank account: ${data.accountName}`);
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
       setBankError('Network error while resolving account via Paystack.');
     } finally {
       setResolvingBank(false);
     }
   };
+
+  // Auto-verify account name immediately once bank is selected & 10 digits are entered
+  useEffect(() => {
+    if (fiatCurrency !== 'NGN' || mode !== 'withdraw') return;
+    const digits = accountNumber.replace(/\D/g, '');
+    if (digits.length !== 10 || !bankCode) {
+      setResolvedName(null);
+      setBankError(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void handleResolveAccount(bankCode, digits, controller.signal);
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bankCode, accountNumber, fiatCurrency, mode]);
 
   const handleStartSep24 = async () => {
     setError(null);
@@ -260,8 +278,8 @@ export const FiatRampPanel: React.FC<FiatRampPanelProps> = ({
               </span>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-12">
-              <div className="sm:col-span-5">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
                 <label className="block text-xs font-bold text-slate-600">Select Bank</label>
                 <select
                   value={bankCode}
@@ -284,39 +302,37 @@ export const FiatRampPanel: React.FC<FiatRampPanelProps> = ({
                 </select>
               </div>
 
-              <div className="sm:col-span-4">
-                <label className="block text-xs font-bold text-slate-600">10-Digit Account Number</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={accountNumber}
-                  onChange={(e) => {
-                    setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10));
-                    setResolvedName(null);
-                    setBankError(null);
-                  }}
-                  placeholder="0123456789"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs font-bold"
-                />
-              </div>
-
-              <div className="sm:col-span-3 flex items-end">
-                <button
-                  type="button"
-                  disabled={resolvingBank || accountNumber.length !== 10 || !bankCode}
-                  onClick={handleResolveAccount}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2.5 text-xs font-extrabold text-white hover:opacity-90 disabled:opacity-45 transition"
-                >
-                  {resolvingBank ? (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Search className="h-3.5 w-3.5" />
+              <div>
+                <label className="block text-xs font-bold text-slate-600">
+                  10-Digit Account Number (auto-verifies)
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={accountNumber}
+                    onChange={(e) => {
+                      setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10));
+                      setResolvedName(null);
+                      setBankError(null);
+                    }}
+                    placeholder="0123456789"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 pr-9 font-mono text-xs font-bold"
+                  />
+                  {resolvingBank && (
+                    <RefreshCw className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-[#6052D8]" />
                   )}
-                  {resolvingBank ? 'Verifying…' : 'Verify Name'}
-                </button>
+                </div>
               </div>
             </div>
+
+            {resolvingBank && (
+              <div className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-[#F8F9FE] px-3.5 py-2 text-xs font-semibold text-[#6052D8]">
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                Looking up account name with Paystack…
+              </div>
+            )}
 
             {resolvedName && (
               <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
