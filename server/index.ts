@@ -224,20 +224,40 @@ export function createVelaApp() {
     } else {
       try {
         const txInfo = await sorobanServer.getTransaction(normalizedHash);
-        if (txInfo.status !== 'SUCCESS') {
+        if (txInfo.status === 'SUCCESS') {
+          const hasSorobanMeta = Boolean(txInfo.resultMetaXdr || txInfo.returnValue);
+          if (!hasSorobanMeta) {
+            res.status(403).json({
+              error: 'Transaction is not a valid Soroban smart contract invocation.',
+            });
+            return;
+          }
+          ledgerSequence = txInfo.ledger;
+        } else if (txInfo.status === 'NOT_FOUND') {
+          // Soroban RPC retains ~7 days of tx history; fall back to Horizon full history
+          const horizonBase =
+            NETWORK === 'mainnet' ? 'https://horizon.stellar.org' : 'https://horizon-testnet.stellar.org';
+          const hRes = await fetch(`${horizonBase}/transactions/${normalizedHash}`);
+          if (!hRes.ok) {
+            res.status(400).json({
+              error: `Transaction ${normalizedHash.slice(0, 10)}… is not confirmed on Stellar ${NETWORK}.`,
+            });
+            return;
+          }
+          const hData = (await hRes.json()) as { successful?: boolean; ledger?: number };
+          if (!hData.successful) {
+            res.status(400).json({
+              error: `Transaction ${normalizedHash.slice(0, 10)}… did not succeed on Stellar ${NETWORK}.`,
+            });
+            return;
+          }
+          ledgerSequence = Number(hData.ledger || 0);
+        } else {
           res.status(400).json({
             error: `Transaction ${normalizedHash.slice(0, 10)}… is not confirmed as SUCCESS on Stellar ${NETWORK} RPC (status: ${txInfo.status}).`,
           });
           return;
         }
-        const hasSorobanMeta = Boolean(txInfo.resultMetaXdr || txInfo.returnValue);
-        if (!hasSorobanMeta) {
-          res.status(403).json({
-            error: 'Transaction is not a valid Soroban smart contract invocation.',
-          });
-          return;
-        }
-        ledgerSequence = txInfo.ledger;
       } catch {
         res.status(400).json({
           error: 'Unable to verify transaction hash on Stellar Soroban RPC.',

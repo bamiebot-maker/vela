@@ -1,7 +1,9 @@
-# Vela — Cross-Border Milestone Escrow & Atomic Payment Waterfall on Stellar Soroban
+# Vela — Cross-Border Milestone Escrow, Atomic Payment Waterfall & Bulk Payroll on Stellar Soroban
 
-> Built fresh for **Stellar Hacks: Full Orbit (December 2026)**  
-> **Non-custodial milestone escrow that atomically splits every released payout across your entire team, suppliers, and dollar reserves in one 5-second Stellar transaction.**
+> Built for **Stellar Hacks: Full Orbit (December 2026)**  
+> **Live Production App (Testnet):** [https://vela-stellar-alpha.vercel.app](https://vela-stellar-alpha.vercel.app)
+
+**Non-custodial milestone escrow, 5-second XLM & USDC instant splits, and 50-wallet Google Sheets/CSV bulk payroll — all settled atomically on Stellar & Soroban.**
 
 ---
 
@@ -11,6 +13,7 @@
 - **Contract ID:** `CAP6ZAFDAJPG6P5K5UYPT7LIFF3MPKE3CAW3HCPN54VQGBVUBAW7RHDL`
 - **Stellar Expert:** [View Contract on Stellar Expert](https://stellar.expert/explorer/testnet/contract/CAP6ZAFDAJPG6P5K5UYPT7LIFF3MPKE3CAW3HCPN54VQGBVUBAW7RHDL)
 - **WASM Hash:** `04f4665ea6a87e729709e4bb9b86622c023febf20345d87e61335e9875892d51`
+- **Circle Testnet USDC Issuer:** `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`
 
 ### Verified On-Chain Testnet Transactions
 | Action | Description | Stellar Expert Tx Hash |
@@ -23,43 +26,40 @@
 
 ---
 
-## What It Does & Who It Is For
+## Core Features Shipped (100% Real On-Chain Execution)
 
-Global agencies, remote product teams, creator collectives, and cross-border exporters face two problems at once:
-1. **Trust Gap:** International clients refuse to wire 100% upfront, while remote teams refuse to work without secured payment.
-2. **Manual Payout Chaos:** Once paid, funds land in one person's wallet — requiring slow manual transfers to subcontractors, suppliers, and tax reserves.
-
-**Vela** combines **Milestone Escrow** and **Atomic Payment-Waterfalls** into a single Rust Soroban smart contract:
-- **Lock Funds On-Chain (`fund_deal`):** Client locks XLM (or any SEP-41 Stellar Asset Contract token like USDC/EURC) into the Soroban contract.
-- **Atomic Multi-Party Split (`release_milestone`):** Approving a milestone atomically distributes exact basis-point shares (`10,000 BPS = 100%`, stroop-conserved) across up to 8 recipients in one 5-second transaction.
-- **Dispute Guard (`raise_dispute` / `resolve_dispute`):** Either party can freeze remaining escrow funds for neutral arbitrator resolution (refund client or distribute remaining balance across the waterfall).
-- **1-Click Judge Onboarding:** Connect **Freighter / Varial Wallet** OR click **Instant Testnet Wallet** to mint & fund a real Stellar Testnet keypair via Friendbot (`10,000 XLM`) and execute real on-chain Soroban transactions immediately.
-- **Downloadable On-Chain Receipts:** Export PNG or PDF receipts with clickable Stellar Expert transaction hashes.
+1. **Soroban Milestone Escrow & Atomic Payment-Waterfall (`contracts/vela_escrow/src/lib.rs`)**
+   - Client locks funds on-chain (`fund_deal`).
+   - Approving a milestone (`release_milestone`) atomically splits exact basis-point shares (`10,000 BPS = 100%`, stroop-conserved) across up to 8 recipients in one 5-second transaction.
+   - Neutral **Dispute Guard** (`raise_dispute` / `resolve_dispute`) freezes funds for arbitrator resolution.
+2. **Google Sheets & CSV Bulk Payroll (Up to 50 Wallets · XLM & USDC)**
+   - Paste directly from Google Sheets/Excel or upload `.csv`/`.tsv`.
+   - Automatic duplicate wallet warnings, auto-skip for already-paid rows, and CSV receipt export with Stellar tx hashes.
+   - Live **XLM / Circle Testnet USDC** switcher with **1-Click USDC Trustline Setup** (`changeTrust` on Stellar Testnet).
+3. **Shareable Client Funding Links & QR Codes (`/app/deals?deal=<id>`)**
+   - Every escrow deal generates a direct deep-link + scannable QR code so clients open that exact deal, connect their wallet, and fund or release milestones on-chain.
+4. **Multi-Wallet Kit & Hardware WebAuthn Passkey Vault**
+   - Supports **Freighter, Lobstr, xBull, Albedo, Hana, WalletConnect**, and Testnet keypair import + Friendbot funding (`10,000 Testnet XLM`).
+   - Hardware-backed **WebAuthn Passkey** lock (Face ID / Touch ID / device PIN) protects the app vault with zero mocks.
+5. **Installable Mobile App (PWA + Capacitor Android) & Receipts**
+   - Standalone mobile PWA with install button, responsive bottom nav, 4-step interactive **Guided Tour (`? Guide`)**, and downloadable **PNG / PDF On-Chain Receipts** with clickable Stellar Expert links.
 
 ---
 
-## How to Run
+## How to Run Locally
 
-### Prerequisites
-- Node.js 18+
-- *(Optional, only if recompiling Rust contract)* Rust + `wasm32v1-none` target
-
-### One-Command Demo Startup
 ```bash
-npm install && npm run dev
+npm install
+npm run dev
 ```
-Open `http://localhost:5175` in your browser, click **Open Vela App**, click **Instant Testnet Wallet** (funds a real Stellar Testnet wallet via Friendbot), and create, fund, and atomically split a live escrow deal on Stellar Testnet!
 
-### Recompile & Redeploy Contract to Testnet (Optional)
+- Run full build + E2E verification:
 ```bash
-cd contracts/vela_escrow
-cargo build --target wasm32v1-none --release
-cd ../..
+npm run verify
+```
+
+- Recompile & redeploy Soroban contract (optional):
+```bash
+npm run build:contract
 npm run deploy:testnet
 ```
-
----
-
-## Honest Scope & What's Next
-- **Working Live Today:** Rust Soroban contract on Stellar Testnet (`create_deal`, `fund_deal`, `release_milestone`, `raise_dispute`, `resolve_dispute`, `get_deal`, `get_stats`), live Soroban RPC reads & writes from the web app, Friendbot Testnet wallet + Freighter wallet support, and PNG/PDF on-chain receipts.
-- **Simulated / Future Mainnet Items:** FX fiat conversions in the Global Payout Estimator use reference market rates for display; Mainnet deployment with Circle USDC SAC + Reflector live on-chain oracle + Passkey Smart Account Kit delegation is planned next.

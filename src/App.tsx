@@ -20,6 +20,7 @@ import {
   EyeOff,
   GitBranch,
   Globe,
+  HelpCircle,
   Home,
   KeyRound,
   LayoutGrid,
@@ -28,6 +29,7 @@ import {
   LogOut,
   Moon,
   Plus,
+  QrCode,
   Receipt,
   RefreshCw,
   Search,
@@ -49,6 +51,7 @@ import { PasskeyGate } from './components/PasskeyGate';
 import { ReceiptModal } from './components/ReceiptModal';
 import { SheetPayrollPanel } from './components/SheetPayrollPanel';
 import { PitchDemo } from './components/PitchDemo';
+import { ShareDealModal, VelaTourModal } from './components/VelaTour';
 import { isPasskeySessionUnlocked, lockPasskeySession } from './lib/passkey';
 import {
   VELA_CONTRACT_ID,
@@ -56,12 +59,13 @@ import {
   connectMultiWallet,
   createDealOnChain,
   disconnectActiveWallet,
+  enableUsdcTrustlineOnChain,
   explorerContractUrl,
   explorerTxUrl,
   fetchAllOnChainDeals,
   fetchCloudLedger,
   fetchCloudProfiles,
-  fetchHorizonXlmBalance,
+  fetchHorizonBalances,
   fetchLiveMarketRates,
   fundConnectedTestnetWallet,
   fundDealOnChain,
@@ -77,6 +81,7 @@ import {
   sendInstantSplitOnChain,
   shortKey,
   type DealModel,
+  type PayoutAssetCode,
   type SplitRecipientModel,
   type TxLogEntry,
   type VelaUserProfile,
@@ -296,8 +301,10 @@ export default function App() {
       setTxLog(ledgerEntries);
       setProfiles(cloudProfiles);
       if (activeSession) {
-        const bal = await fetchHorizonXlmBalance(activeSession.publicKey);
-        const updated = { ...activeSession, balanceXlm: bal };
+        const bals = await fetchHorizonBalances(activeSession.publicKey);
+        setUsdcBalance(bals.balanceUsdc);
+        setHasUsdcTrustline(bals.hasUsdcTrustline);
+        const updated = { ...activeSession, balanceXlm: bals.balanceXlm };
         setSession(updated);
         saveSession(updated);
       }
@@ -330,14 +337,43 @@ export default function App() {
       .catch(() => setPriceSource('cached_fallback'));
   }, []);
 
-  // Refresh live Horizon balance when session first mounts
+  const [usdcBalance, setUsdcBalance] = useState(0);
+  const [hasUsdcTrustline, setHasUsdcTrustline] = useState(false);
+  const [instantAsset, setInstantAsset] = useState<PayoutAssetCode>('XLM');
+  const [shareDeal, setShareDeal] = useState<DealModel | null>(null);
+  const [showVelaTour, setShowVelaTour] = useState(false);
+  const [highlightedDealId, setHighlightedDealId] = useState<number | null>(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get('deal');
+      const n = q ? Number(q) : NaN;
+      return Number.isInteger(n) && n > 0 ? n : null;
+    } catch {
+      return null;
+    }
+  });
+
   useEffect(() => {
-    if (!session?.publicKey) return;
-    fetchHorizonXlmBalance(session.publicKey)
-      .then((bal) => {
+    if (highlightedDealId) {
+      setView('app');
+      setTab('deals');
+      setDealsScope('all');
+    }
+  }, [highlightedDealId]);
+
+  // Refresh live Horizon XLM + USDC balances when session mounts
+  useEffect(() => {
+    if (!session?.publicKey) {
+      setUsdcBalance(0);
+      setHasUsdcTrustline(false);
+      return;
+    }
+    fetchHorizonBalances(session.publicKey)
+      .then((bals) => {
+        setUsdcBalance(bals.balanceUsdc);
+        setHasUsdcTrustline(bals.hasUsdcTrustline);
         setSession((prev) => {
           if (!prev || prev.publicKey !== session.publicKey) return prev;
-          const next = { ...prev, balanceXlm: bal };
+          const next = { ...prev, balanceXlm: bals.balanceXlm };
           saveSession(next);
           return next;
         });
@@ -398,6 +434,7 @@ export default function App() {
     try {
       const res = await sendInstantSplitOnChain(session, {
         memo: instantMemo.trim(),
+        assetCode: instantAsset,
         recipients: resolved,
       });
       const participants = Array.from(new Set([session.publicKey, ...resolved.map((r) => r.recipient)]));
@@ -406,8 +443,8 @@ export default function App() {
         dealId: 0,
         action: 'instant_split',
         label: instantMemo.trim()
-          ? `Instant Split (${resolved.length} wallet${resolved.length > 1 ? 's' : ''}): ${instantMemo.trim()}`
-          : `Instant Split to ${resolved.length} Stellar wallet${resolved.length > 1 ? 's' : ''}`,
+          ? `Instant ${instantAsset} Split (${resolved.length} wallet${resolved.length > 1 ? 's' : ''}): ${instantMemo.trim()}`
+          : `Instant ${instantAsset} Split to ${resolved.length} Stellar wallet${resolved.length > 1 ? 's' : ''}`,
         amountXlm: res.totalXlm,
         txHash: res.txHash,
         timestamp: new Date().toISOString(),
@@ -419,7 +456,7 @@ export default function App() {
       setInstantAmountXlm('');
       setInstantMemo('');
       setInstantRecipients([{ label: '', recipient: '', percent: '' }]);
-      showToast(`Sent ${res.totalXlm} XLM straight to ${resolved.length} wallet(s) on Stellar! Reflects live in Freighter.`);
+      showToast(`Sent ${res.totalXlm} ${instantAsset} straight to ${resolved.length} wallet(s) on Stellar!`);
       await refreshChain(session);
       setTab('ledger');
     } catch (err) {
@@ -882,6 +919,15 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setShowVelaTour(true)}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#ECEEF6] bg-[#F6F7FC] px-2.5 py-2 text-xs font-bold text-slate-700 hover:border-[#6052D8] transition"
+                title="Open 4-step Vela Guide"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-[#6052D8]" />
+                <span className="hidden sm:inline">Guide</span>
+              </button>
               {session && (
                 <>
                   <div className="relative hidden md:block">
@@ -1182,6 +1228,12 @@ export default function App() {
                     <SheetPayrollPanel
                       session={session}
                       xlmUsdRate={xlmUsdRate}
+                      usdcBalance={usdcBalance}
+                      hasUsdcTrustline={hasUsdcTrustline}
+                      onRefreshBalances={async () => {
+                        await refreshChain(session);
+                        showToast('Testnet USDC trustline enabled on your Stellar wallet!');
+                      }}
                       onPaid={async (updatedLog, msg) => {
                         setTxLog(updatedLog);
                         showToast(msg);
@@ -1194,26 +1246,71 @@ export default function App() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-extrabold text-[#6052D8]">
-                          <Send className="h-3 w-3" /> 5-Second Direct Stellar Settlement
+                          <Send className="h-3 w-3" /> 5-Second Direct Stellar Settlement (XLM &amp; USDC)
                         </span>
                         <h2 className="mt-2 text-xl font-extrabold text-slate-900">
                           Instant Split &amp; Direct Send
                         </h2>
                         <p className="mt-1 text-xs text-slate-500">
-                          Send XLM to 1 friend or split across multiple Freighter / Lobstr / Stellar wallets in one on-chain transaction. Funds reflect immediately in every recipient&apos;s connected wallet.
+                          Send XLM or Testnet USDC to 1 friend or split across multiple Freighter / Lobstr / Stellar wallets in one on-chain transaction.
                         </p>
                       </div>
-                      <div className="rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2 text-right">
-                        <div className="text-[10px] font-bold uppercase text-slate-400">Available</div>
-                        <div className="font-mono text-sm font-extrabold text-[#6052D8]">
-                          {session.balanceXlm.toLocaleString()} XLM
+                      <div className="flex items-center gap-2">
+                        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-extrabold">
+                          {(['XLM', 'USDC'] as const).map((code) => (
+                            <button
+                              key={code}
+                              type="button"
+                              onClick={() => setInstantAsset(code)}
+                              className={`rounded-lg px-2.5 py-1 transition ${
+                                instantAsset === code ? 'bg-[#6052D8] text-white' : 'text-slate-600'
+                              }`}
+                            >
+                              {code}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="rounded-xl border border-slate-200 bg-[#F8F9FE] px-3.5 py-2 text-right">
+                          <div className="text-[10px] font-bold uppercase text-slate-400">Available</div>
+                          <div className="font-mono text-sm font-extrabold text-[#6052D8]">
+                            {instantAsset === 'USDC'
+                              ? `${usdcBalance.toLocaleString()} USDC`
+                              : `${session.balanceXlm.toLocaleString()} XLM`}
+                          </div>
                         </div>
                       </div>
                     </div>
 
+                    {instantAsset === 'USDC' && !hasUsdcTrustline && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-[#F1EFFD] px-4 py-3 text-xs">
+                        <span className="font-semibold text-[#4B3FC2]">
+                          Enable a Circle Testnet USDC trustline on your wallet to hold &amp; send USDC.
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busyAction === 'usdc_trust'}
+                          onClick={async () => {
+                            setBusyAction('usdc_trust');
+                            try {
+                              await enableUsdcTrustlineOnChain(session);
+                              await refreshChain(session);
+                              showToast('Testnet USDC trustline enabled!');
+                            } catch (err) {
+                              showToast(err instanceof Error ? err.message : 'Trustline failed');
+                            } finally {
+                              setBusyAction(null);
+                            }
+                          }}
+                          className="rounded-xl bg-[#6052D8] px-3.5 py-1.5 text-xs font-extrabold text-white"
+                        >
+                          {busyAction === 'usdc_trust' ? 'Enabling…' : 'Enable USDC Trustline (1-Click)'}
+                        </button>
+                      </div>
+                    )}
+
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="text-xs font-bold text-slate-700">Total Amount to Send (XLM)</label>
+                        <label className="text-xs font-bold text-slate-700">Total Amount to Send ({instantAsset})</label>
                         <input
                           type="number"
                           min="0.1"
@@ -1221,7 +1318,7 @@ export default function App() {
                           required
                           value={instantAmountXlm}
                           onChange={(e) => setInstantAmountXlm(e.target.value)}
-                          placeholder="Enter XLM amount"
+                          placeholder={`Enter ${instantAsset} amount`}
                           className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold focus:border-[#6C5CE7] focus:outline-none"
                         />
                         {Number(instantAmountXlm) > 0 && (
@@ -1774,13 +1871,28 @@ export default function App() {
                         const isArbitrator = session.publicKey === deal.arbitrator;
                         const mySplit = deal.splits.find((s) => s.recipient === session.publicKey);
                         return (
-                          <div key={deal.id} className="vela-card rounded-3xl p-5 sm:p-6 space-y-5">
+                          <div
+                            key={deal.id}
+                            className={`vela-card rounded-3xl p-5 sm:p-6 space-y-5 ${
+                              highlightedDealId === deal.id ? 'ring-2 ring-[#6052D8]' : ''
+                            }`}
+                          >
                             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                               <div>
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="rounded-lg bg-[#F1EFFD] px-2.5 py-0.5 font-mono text-xs font-bold text-[#6052D8]">
                                     DEAL #{deal.id}
                                   </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setHighlightedDealId(deal.id);
+                                      setShareDeal(deal);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#6052D8] hover:bg-[#F1EFFD] transition"
+                                  >
+                                    <QrCode className="h-3 w-3" /> Share Client Link / QR
+                                  </button>
                                   <span
                                     className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
                                       deal.status === 'Completed'
@@ -2581,6 +2693,16 @@ export default function App() {
         deal={receiptDeal}
         xlmUsdRate={xlmUsdRate}
         onClose={() => setActiveReceipt(null)}
+      />
+
+      {/* Shareable Client Escrow Link & QR Modal */}
+      <ShareDealModal deal={shareDeal} onClose={() => setShareDeal(null)} />
+
+      {/* 4-Step Interactive Vela Guided Tour */}
+      <VelaTourModal
+        open={showVelaTour}
+        onSelectTab={(nextTab) => setTab(nextTab)}
+        onFinish={() => setShowVelaTour(false)}
       />
     </div>
   );

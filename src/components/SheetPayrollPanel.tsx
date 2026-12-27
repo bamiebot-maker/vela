@@ -10,11 +10,13 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  enableUsdcTrustlineOnChain,
   explorerTxUrl,
   isValidStellarPublicKey,
   persistVerifiedTx,
   sendInstantSplitOnChain,
   shortKey,
+  type PayoutAssetCode,
   type TxLogEntry,
   type VelaWalletSession,
 } from '../lib/stellar';
@@ -33,6 +35,9 @@ interface ParsedSheetRow {
 interface SheetPayrollPanelProps {
   session: VelaWalletSession;
   xlmUsdRate: number;
+  usdcBalance?: number;
+  hasUsdcTrustline?: boolean;
+  onRefreshBalances?: () => Promise<void>;
   onPaid: (updatedLog: TxLogEntry[], message: string) => Promise<void>;
 }
 
@@ -129,8 +134,13 @@ function parseSpreadsheetText(rawText: string, paidMap: Record<string, string>):
 export const SheetPayrollPanel: React.FC<SheetPayrollPanelProps> = ({
   session,
   xlmUsdRate,
+  usdcBalance = 0,
+  hasUsdcTrustline = false,
+  onRefreshBalances,
   onPaid,
 }) => {
+  const [assetCode, setAssetCode] = useState<PayoutAssetCode>('XLM');
+  const [trustBusy, setTrustBusy] = useState(false);
   const [pasteInput, setPasteInput] = useState('');
   const [memo, setMemo] = useState('');
   const [rows, setRows] = useState<ParsedSheetRow[]>([]);
@@ -243,9 +253,10 @@ export const SheetPayrollPanel: React.FC<SheetPayrollPanelProps> = ({
       setError('Maximum 50 recipients per atomic Stellar batch.');
       return;
     }
-    if (totalPayableXlm > session.balanceXlm) {
+    const available = assetCode === 'USDC' ? usdcBalance : session.balanceXlm;
+    if (totalPayableXlm > available) {
       setError(
-        `Batch total (${totalPayableXlm.toFixed(2)} XLM) exceeds your available wallet balance (${session.balanceXlm.toLocaleString()} XLM).`
+        `Batch total (${totalPayableXlm.toFixed(2)} ${assetCode}) exceeds your available ${assetCode} balance (${available.toLocaleString()} ${assetCode}).`
       );
       return;
     }
@@ -253,7 +264,8 @@ export const SheetPayrollPanel: React.FC<SheetPayrollPanelProps> = ({
     setBusy(true);
     try {
       const res = await sendInstantSplitOnChain(session, {
-        memo: memo.trim() || `Vela Sheet (${payableRows.length})`,
+        memo: memo.trim() || `Vela ${assetCode} (${payableRows.length})`,
+        assetCode,
         recipients: payableRows.map((r) => ({
           label: r.name,
           recipient: r.address.trim(),
@@ -279,7 +291,7 @@ export const SheetPayrollPanel: React.FC<SheetPayrollPanelProps> = ({
         id: `sheet-${Date.now()}`,
         dealId: 0,
         action: 'instant_split',
-        label: `Bulk Sheet Payroll (${payableRows.length} wallets)${memo.trim() ? ` · ${memo.trim()}` : ''}`,
+        label: `Bulk ${assetCode} Payroll (${payableRows.length} wallets)${memo.trim() ? ` · ${memo.trim()}` : ''}`,
         amountXlm: res.totalXlm,
         txHash: res.txHash,
         timestamp: new Date().toISOString(),
@@ -292,7 +304,7 @@ export const SheetPayrollPanel: React.FC<SheetPayrollPanelProps> = ({
 
       await onPaid(
         updatedLog,
-        `Paid ${res.totalXlm.toLocaleString()} XLM to ${payableRows.length} wallets in 1 atomic Stellar tx!`
+        `Paid ${res.totalXlm.toLocaleString()} ${assetCode} to ${payableRows.length} wallets in 1 atomic Stellar tx!`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Bulk Stellar payroll failed.');
@@ -342,6 +354,67 @@ export const SheetPayrollPanel: React.FC<SheetPayrollPanelProps> = ({
         </div>
       </div>
 
+      {/* Asset Switcher (XLM / Circle Testnet USDC) + 1-Click Trustline */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[#F8F9FE] px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+            Payout Asset
+          </span>
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-extrabold">
+            {(['XLM', 'USDC'] as const).map((code) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => {
+                  setAssetCode(code);
+                  setError(null);
+                }}
+                className={`rounded-lg px-3 py-1 transition ${
+                  assetCode === code
+                    ? 'bg-[#6052D8] text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {code}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {assetCode === 'USDC' ? (
+            hasUsdcTrustline ? (
+              <span className="font-mono font-bold text-emerald-700">
+                ✓ USDC Enabled · {usdcBalance.toLocaleString()} USDC
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={trustBusy}
+                onClick={async () => {
+                  setError(null);
+                  setTrustBusy(true);
+                  try {
+                    await enableUsdcTrustlineOnChain(session);
+                    if (onRefreshBalances) await onRefreshBalances();
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : 'Could not enable USDC trustline.');
+                  } finally {
+                    setTrustBusy(false);
+                  }
+                }}
+                className="rounded-xl bg-[#6052D8] px-3 py-1.5 text-xs font-extrabold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                {trustBusy ? 'Enabling USDC Trustline…' : 'Enable Testnet USDC Trustline (1-Click)'}
+              </button>
+            )
+          ) : (
+            <span className="font-mono font-bold text-slate-700">
+              Balance: {session.balanceXlm.toLocaleString()} XLM
+            </span>
+          )}
+        </div>
+      </div>
+
       {/* Paste Box */}
       <div className="space-y-2">
         <label className="block text-xs font-bold text-slate-700">
@@ -376,11 +449,15 @@ export const SheetPayrollPanel: React.FC<SheetPayrollPanelProps> = ({
           <div>
             <div className="text-[10px] font-bold uppercase text-slate-400">Selected Batch Total</div>
             <div className="font-mono text-base font-extrabold text-[#6052D8]">
-              {totalPayableXlm.toLocaleString(undefined, { maximumFractionDigits: 2 })} XLM
+              {totalPayableXlm.toLocaleString(undefined, { maximumFractionDigits: 2 })} {assetCode}
             </div>
           </div>
           <div className="text-right text-[11px] text-slate-500">
-            <div>≈ ${(totalPayableXlm * xlmUsdRate).toFixed(2)} USD</div>
+            <div>
+              ≈ $
+              {(assetCode === 'USDC' ? totalPayableXlm : totalPayableXlm * xlmUsdRate).toFixed(2)}{' '}
+              USD
+            </div>
             <div className="font-bold text-emerald-700">{payableRows.length} ready to pay</div>
           </div>
         </div>
@@ -485,7 +562,7 @@ export const SheetPayrollPanel: React.FC<SheetPayrollPanelProps> = ({
                       {validAddr ? shortKey(r.address, 6, 6) : r.address || 'Missing'}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-900">
-                      {validAmt ? `${r.amountXlm.toLocaleString()} XLM` : r.rawAmount || '0'}
+                      {validAmt ? `${r.amountXlm.toLocaleString()} ${assetCode}` : r.rawAmount || '0'}
                     </td>
                     <td className="px-3 py-2.5">
                       {r.alreadyPaid ? (
@@ -535,7 +612,7 @@ export const SheetPayrollPanel: React.FC<SheetPayrollPanelProps> = ({
         {busy
           ? `Paying ${payableRows.length} Wallets on Stellar…`
           : payableRows.length > 0
-          ? `Approve Once & Pay ${payableRows.length} Wallets (${totalPayableXlm.toLocaleString(undefined, { maximumFractionDigits: 2 })} XLM)`
+          ? `Approve Once & Pay ${payableRows.length} Wallets (${totalPayableXlm.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${assetCode})`
           : 'Paste Google Sheets Rows Above to Start'}
       </button>
     </div>

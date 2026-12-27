@@ -47,6 +47,12 @@ export const NATIVE_XLM_SAC =
   deploymentData.nativeXlmSac || Asset.native().contractId(NETWORK_PASSPHRASE);
 export const CIRCLE_USDC_TESTNET_SAC =
   'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
+export const CIRCLE_USDC_ISSUER =
+  ACTIVE_NETWORK === 'mainnet'
+    ? 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'
+    : 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+export const USDC_ASSET = new Asset('USDC', CIRCLE_USDC_ISSUER);
+export type PayoutAssetCode = 'XLM' | 'USDC';
 
 export const sorobanRpc = new rpc.Server(STELLAR_TESTNET_RPC);
 
@@ -157,16 +163,75 @@ export function saveSession(session: VelaWalletSession | null) {
   }
 }
 
-export async function fetchHorizonXlmBalance(publicKey: string): Promise<number> {
+export async function fetchHorizonBalances(publicKey: string): Promise<{
+  balanceXlm: number;
+  balanceUsdc: number;
+  hasUsdcTrustline: boolean;
+}> {
   try {
-    const res = await fetch(`https://horizon-testnet.stellar.org/accounts/${publicKey}`);
-    if (!res.ok) return 0;
-    const data = (await res.json()) as { balances?: Array<{ asset_type: string; balance: string }> };
+    const res = await fetch(`${HORIZON_URL}/accounts/${publicKey}`);
+    if (!res.ok) return { balanceXlm: 0, balanceUsdc: 0, hasUsdcTrustline: false };
+    const data = (await res.json()) as {
+      balances?: Array<{ asset_type: string; asset_code?: string; asset_issuer?: string; balance: string }>;
+    };
     const native = data.balances?.find((b) => b.asset_type === 'native');
-    return native ? Number(Number(native.balance).toFixed(2)) : 0;
+    const usdc = data.balances?.find(
+      (b) => b.asset_code === 'USDC' && b.asset_issuer === CIRCLE_USDC_ISSUER
+    );
+    return {
+      balanceXlm: native ? Number(Number(native.balance).toFixed(2)) : 0,
+      balanceUsdc: usdc ? Number(Number(usdc.balance).toFixed(2)) : 0,
+      hasUsdcTrustline: Boolean(usdc),
+    };
   } catch {
-    return 0;
+    return { balanceXlm: 0, balanceUsdc: 0, hasUsdcTrustline: false };
   }
+}
+
+export async function fetchHorizonXlmBalance(publicKey: string): Promise<number> {
+  const b = await fetchHorizonBalances(publicKey);
+  return b.balanceXlm;
+}
+
+export async function enableUsdcTrustlineOnChain(
+  session: VelaWalletSession
+): Promise<{ txHash: string }> {
+  if (!session?.publicKey) {
+    throw new Error('Connect your Stellar wallet first.');
+  }
+  const sourceAccount = await horizonServer.loadAccount(session.publicKey);
+  const fee = await horizonServer.fetchBaseFee();
+  const tx = new TransactionBuilder(sourceAccount, {
+    fee: String(Math.max(fee, 1000)),
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(Operation.changeTrust({ asset: USDC_ASSET }))
+    .setTimeout(60)
+    .build();
+
+  let signedTx: ReturnType<typeof TransactionBuilder.fromXDR> = tx;
+  if (session.mode === 'friendbot_testnet' && session.secretKey) {
+    tx.sign(Keypair.fromSecret(session.secretKey));
+  } else if (session.mode === 'wallet_kit') {
+    const signedXdr = await signXdrWithWalletKit(
+      tx.toXDR(),
+      NETWORK_PASSPHRASE,
+      session.walletId,
+      session.publicKey
+    );
+    signedTx = TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
+  } else {
+    const signed = await freighterSignTransaction(tx.toXDR(), {
+      networkPassphrase: NETWORK_PASSPHRASE,
+    });
+    if (signed?.error || !signed?.signedTxXdr) {
+      throw new Error(signed?.error || 'USDC trustline signature cancelled in Freighter.');
+    }
+    signedTx = TransactionBuilder.fromXDR(signed.signedTxXdr, NETWORK_PASSPHRASE);
+  }
+
+  const result = await horizonServer.submitTransaction(signedTx);
+  return { txHash: result.hash };
 }
 
 export async function fundConnectedTestnetWallet(publicKey: string): Promise<number> {
@@ -196,9 +261,12 @@ export async function sendInstantSplitOnChain(
   session: VelaWalletSession,
   params: {
     memo?: string;
+    assetCode?: PayoutAssetCode;
     recipients: Array<{ label: string; recipient: string; amountXlm: number }>;
   }
-): Promise<{ txHash: string; totalXlm: number }> {
+): Promise<{ txHash: string; totalXlm: number; assetCode: PayoutAssetCode }> {
+  const assetCode: PayoutAssetCode = params.assetCode === 'USDC' ? 'USDC' : 'XLM';
+  const activeAsset = assetCode === 'USDC' ? USDC_ASSET : Asset.native();
   if (!session?.publicKey) {
     throw new Error('Connect your Stellar wallet first.');
   }
@@ -232,19 +300,44 @@ export async function sendInstantSplitOnChain(
       throw new Error(`Invalid Stellar address for "${r.label || dest}".`);
     }
     if (!Number.isFinite(r.amountXlm) || r.amountXlm <= 0) {
-      throw new Error(`Amount for "${r.label || dest}" must be greater than 0 XLM.`);
+      throw new Error(`Amount for "${r.label || dest}" must be greater than 0 ${assetCode}.`);
     }
     const amtStr = r.amountXlm.toFixed(7);
     totalXlm += r.amountXlm;
 
-    let exists = true;
+    let destAccount: Horizon.AccountResponse | null = null;
     try {
-      await horizonServer.loadAccount(dest);
+      destAccount = await horizonServer.loadAccount(dest);
     } catch {
-      exists = false;
+      destAccount = null;
     }
 
-    if (exists) {
+    if (assetCode === 'USDC') {
+      if (!destAccount) {
+        throw new Error(
+          `Recipient "${r.label || dest.slice(0, 6)}" is not activated on Stellar yet. Fund with XLM and enable USDC trustline first.`
+        );
+      }
+      const hasUsdc = destAccount.balances.some(
+        (b) =>
+          'asset_code' in b &&
+          b.asset_code === 'USDC' &&
+          'asset_issuer' in b &&
+          b.asset_issuer === CIRCLE_USDC_ISSUER
+      );
+      if (!hasUsdc) {
+        throw new Error(
+          `Recipient "${r.label || dest.slice(0, 6)}" has not enabled a Testnet USDC trustline yet. They can enable it in 1 click inside Vela.`
+        );
+      }
+      builder.addOperation(
+        Operation.payment({
+          destination: dest,
+          asset: activeAsset,
+          amount: amtStr,
+        })
+      );
+    } else if (destAccount) {
       builder.addOperation(
         Operation.payment({
           destination: dest,
@@ -294,6 +387,7 @@ export async function sendInstantSplitOnChain(
   return {
     txHash: result.hash,
     totalXlm: Number(totalXlm.toFixed(2)),
+    assetCode,
   };
 }
 
