@@ -839,7 +839,9 @@ export function shortKey(k: string, head = 6, tail = 5): string {
 }
 
 export function explorerTxUrl(hash: string): string {
-  return `${HORIZON_URL}/transactions/${hash}`;
+  return ACTIVE_NETWORK === 'mainnet'
+    ? `https://steexp.com/tx/${hash}`
+    : `https://testnet.steexp.com/tx/${hash}`;
 }
 
 export function stellarExpertTxUrl(hash: string): string {

@@ -151,18 +151,18 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ tx, deal, xlmUsdRate
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 font-mono font-bold text-[#5B67F1] hover:underline"
-                  title="Instant 0-second live proof on Stellar Horizon"
+                  title="Instant visual Stellar block explorer (0s lag)"
                 >
-                  Horizon Live ({shortKey(tx.txHash, 6, 4)}) <ExternalLink className="h-3 w-3" />
+                  View Explorer ({shortKey(tx.txHash, 6, 4)}) <ExternalLink className="h-3 w-3" />
                 </a>
                 <a
                   href={stellarExpertTxUrl(tx.txHash)}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
-                  title="Stellar Expert (may lag 30-90s on Testnet)"
+                  title="Stellar Expert explorer"
                 >
-                  Expert <ExternalLink className="h-2.5 w-2.5" />
+                  Stellar Expert <ExternalLink className="h-2.5 w-2.5" />
                 </a>
               </div>
             </div>
