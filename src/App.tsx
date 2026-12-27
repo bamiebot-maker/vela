@@ -50,6 +50,7 @@ import { LandingPage } from './components/LandingPage';
 import { PasskeyGate } from './components/PasskeyGate';
 import { ReceiptModal } from './components/ReceiptModal';
 import { SheetPayrollPanel } from './components/SheetPayrollPanel';
+import { FiatRampPanel } from './components/FiatRampPanel';
 import { PitchDemo } from './components/PitchDemo';
 import { ShareDealModal, VelaTourModal } from './components/VelaTour';
 import { isPasskeySessionUnlocked, lockPasskeySession } from './lib/passkey';
@@ -224,7 +225,7 @@ export default function App() {
   const [fxTarget, setFxTarget] = useState<'USD' | 'EUR' | 'GBP' | 'NGN' | 'KES'>('EUR');
 
   // Instant Split state (zero prefilled values — 1-click direct wallet-to-wallet settlement)
-  const [instantMode, setInstantMode] = useState<'split' | 'sheet'>('split');
+  const [instantMode, setInstantMode] = useState<'split' | 'sheet' | 'ramp'>('split');
   const [instantAmountXlm, setInstantAmountXlm] = useState('');
   const [instantMemo, setInstantMemo] = useState('');
   const [instantRecipients, setInstantRecipients] = useState<
@@ -1222,9 +1223,28 @@ export default function App() {
                     >
                       Google Sheets / CSV Bulk (Up to 50)
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setInstantMode('ramp')}
+                      className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                        instantMode === 'ramp'
+                          ? 'bg-[#6052D8] text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Cash Out / Deposit (NGN · SEP-24)
+                    </button>
                   </div>
 
-                  {instantMode === 'sheet' ? (
+                  {instantMode === 'ramp' ? (
+                    <FiatRampPanel
+                      session={session}
+                      xlmUsdRate={xlmUsdRate}
+                      usdcBalance={usdcBalance}
+                      fxRates={fxRates}
+                      onToast={showToast}
+                    />
+                  ) : instantMode === 'sheet' ? (
                     <SheetPayrollPanel
                       session={session}
                       xlmUsdRate={xlmUsdRate}

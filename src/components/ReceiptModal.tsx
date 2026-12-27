@@ -1,6 +1,6 @@
 import React from 'react';
 import { CheckCircle2, Download, ExternalLink, FileText, X } from 'lucide-react';
-import { explorerTxUrl, shortKey, type DealModel, type TxLogEntry } from '../lib/stellar';
+import { explorerTxUrl, shortKey, stellarExpertTxUrl, type DealModel, type TxLogEntry } from '../lib/stellar';
 import { VelaLogo } from './VelaLogo';
 
 interface ReceiptModalProps {
@@ -143,16 +143,28 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ tx, deal, xlmUsdRate
               <span className="text-slate-500">Timestamp</span>
               <span className="font-semibold text-slate-800">{new Date(tx.timestamp).toLocaleString()}</span>
             </div>
-            <div className="flex justify-between items-center">
-              <span className="text-slate-500">Stellar Expert Tx</span>
-              <a
-                href={explorerTxUrl(tx.txHash)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono font-bold text-[#5B67F1] hover:underline"
-              >
-                {shortKey(tx.txHash, 10, 8)} <ExternalLink className="h-3 w-3" />
-              </a>
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-slate-500">On-Chain Tx</span>
+              <div className="flex items-center gap-3">
+                <a
+                  href={explorerTxUrl(tx.txHash)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-mono font-bold text-[#5B67F1] hover:underline"
+                  title="Instant 0-second live lookup on Stellar Lab"
+                >
+                  Stellar Lab ({shortKey(tx.txHash, 6, 4)}) <ExternalLink className="h-3 w-3" />
+                </a>
+                <a
+                  href={stellarExpertTxUrl(tx.txHash)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
+                  title="Stellar Expert (may lag 30-90s on Testnet)"
+                >
+                  Expert <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              </div>
             </div>
           </div>
 

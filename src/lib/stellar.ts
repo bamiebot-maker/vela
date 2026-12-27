@@ -839,11 +839,18 @@ export function shortKey(k: string, head = 6, tail = 5): string {
 }
 
 export function explorerTxUrl(hash: string): string {
-  return `https://stellar.expert/explorer/testnet/tx/${hash}`;
+  const net = ACTIVE_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
+  return `https://lab.stellar.org/r/${net}/transactions/${hash}`;
+}
+
+export function stellarExpertTxUrl(hash: string): string {
+  const net = ACTIVE_NETWORK === 'mainnet' ? 'public' : 'testnet';
+  return `https://stellar.expert/explorer/${net}/tx/${hash}`;
 }
 
 export function explorerContractUrl(id = VELA_CONTRACT_ID): string {
-  return `https://stellar.expert/explorer/testnet/contract/${id}`;
+  const net = ACTIVE_NETWORK === 'mainnet' ? 'public' : 'testnet';
+  return `https://stellar.expert/explorer/${net}/contract/${id}`;
 }
 
 export { deploymentData };
