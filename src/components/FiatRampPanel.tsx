@@ -34,7 +34,7 @@ export const FiatRampPanel: React.FC<FiatRampPanelProps> = ({
   const [mode, setMode] = useState<'withdraw' | 'deposit'>('withdraw');
   const [fiatCurrency, setFiatCurrency] = useState<'NGN' | 'KES' | 'USD' | 'EUR' | 'GBP'>('NGN');
   const [assetCode, setAssetCode] = useState<'USDC' | 'XLM'>('USDC');
-  const [amount, setAmount] = useState('100');
+  const [amount, setAmount] = useState('10');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastFlow, setLastFlow] = useState<Sep24InteractiveResult | null>(null);
@@ -54,7 +54,7 @@ export const FiatRampPanel: React.FC<FiatRampPanelProps> = ({
     try {
       const res = await launchSep24InteractiveFlow(session, {
         type: mode,
-        assetCode: assetCode === 'USDC' ? 'USDC' : 'SRT',
+        assetCode: assetCode === 'USDC' ? 'USDC' : 'native',
         amount,
         anchorDomain: DEFAULT_SEP24_ANCHOR_DOMAIN,
       });

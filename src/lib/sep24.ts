@@ -3,7 +3,8 @@ import { signTransaction as freighterSignTransaction } from '@stellar/freighter-
 import { NETWORK_PASSPHRASE, type VelaWalletSession } from './stellar';
 import { signXdrWithWalletKit } from './walletKit';
 
-export const DEFAULT_SEP24_ANCHOR_DOMAIN = 'testanchor.stellar.org';
+export const DEFAULT_SEP24_ANCHOR_DOMAIN =
+  import.meta.env.VITE_SEP24_ANCHOR_DOMAIN || 'testanchor.stellar.org';
 
 export interface Sep24AnchorMeta {
   domain: string;
@@ -158,8 +159,9 @@ export async function launchSep24InteractiveFlow(
     asset_code: assetCode,
     account: session.publicKey,
   };
-  if (params.amount && Number(params.amount) > 0) {
-    body.amount = String(Number(params.amount));
+  const numAmt = Number(params.amount);
+  if (Number.isFinite(numAmt) && numAmt > 0 && numAmt <= 10) {
+    body.amount = String(numAmt);
   }
 
   const sep24Res = await fetch(
