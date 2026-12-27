@@ -286,6 +286,75 @@ export function createVelaApp() {
     res.status(201).json({ entry, entries });
   });
 
+  // ==================== PAYSTACK LIVE NIGERIAN BANK & NUBAN RESOLVER ====================
+  app.get('/api/paystack/banks', async (_req, res) => {
+    const key = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+    try {
+      const headers: Record<string, string> = {};
+      if (key) headers.Authorization = `Bearer ${key}`;
+      const r = await fetch('https://api.paystack.co/bank?country=nigeria&perPage=100', { headers });
+      const data = (await r.json().catch(() => ({}))) as {
+        status?: boolean;
+        message?: string;
+        data?: Array<{ name: string; code: string }>;
+      };
+      if (!r.ok || !Array.isArray(data.data)) {
+        res.status(502).json({ error: data.message || 'Could not load Nigerian banks from Paystack.' });
+        return;
+      }
+      const banks = data.data
+        .filter((b) => b.name && b.code)
+        .map((b) => ({ name: b.name, code: b.code }));
+      res.json({ banks, paystackConfigured: Boolean(key) });
+    } catch {
+      res.status(502).json({ error: 'Unable to reach Paystack bank directory right now.' });
+    }
+  });
+
+  app.get('/api/paystack/resolve', async (req, res) => {
+    const key = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+    if (!key) {
+      res.status(503).json({
+        code: 'PAYSTACK_KEY_MISSING',
+        error:
+          'PAYSTACK_SECRET_KEY is not configured yet. Add your Paystack Test Secret Key (sk_test_...) in Vercel Environment Variables to resolve live NUBAN account names.',
+      });
+      return;
+    }
+
+    const accountNumber = String(req.query.account_number || '').replace(/\D/g, '');
+    const bankCode = String(req.query.bank_code || '').trim();
+    if (accountNumber.length !== 10 || !bankCode) {
+      res.status(400).json({ error: 'Enter a valid 10-digit NUBAN account number and select a bank.' });
+      return;
+    }
+
+    try {
+      const r = await fetch(
+        `https://api.paystack.co/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`,
+        { headers: { Authorization: `Bearer ${key}` } }
+      );
+      const data = (await r.json().catch(() => ({}))) as {
+        status?: boolean;
+        message?: string;
+        data?: { account_number?: string; account_name?: string };
+      };
+      if (!r.ok || !data.status || !data.data?.account_name) {
+        res.status(400).json({
+          error: data.message || 'Could not verify this account number with the selected bank.',
+        });
+        return;
+      }
+      res.json({
+        accountNumber: data.data.account_number || accountNumber,
+        accountName: data.data.account_name,
+        bankCode,
+      });
+    } catch {
+      res.status(502).json({ error: 'Unable to reach Paystack NUBAN resolver right now.' });
+    }
+  });
+
   if (!process.env.VERCEL) {
     const distDir = path.join(process.cwd(), 'dist');
     if (fs.existsSync(distDir)) {

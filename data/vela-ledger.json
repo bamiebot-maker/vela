@@ -10,7 +10,7 @@
       "network": "testnet",
       "verifiedOnChain": true,
       "ledgerSequence": 6296740,
-      "timestamp": "2026-12-27T08:41:01.264Z"
+      "timestamp": "2026-12-27T08:53:45.995Z"
     },
     {
       "id": "tx-5a8b4c6ebd",
@@ -73,20 +73,20 @@
   ],
   "profiles": [
     {
-      "publicKey": "GB23PRJ6QGCZMVVBOTSNOGLNIDV4MN6L2VULVKEO5XDPFDOOYRK2DMJP",
+      "publicKey": "GBLF7CBKINPWU52FCOXHCSBE3KBXTBRBE52WGFHHZTH7JYZXPI7RW6NV",
       "handle": "bob_dev",
       "displayName": "Bob Engineer",
       "role": "Freelancer",
-      "createdAt": "2026-12-27T08:41:01.536Z",
-      "updatedAt": "2026-12-27T08:41:01.536Z"
+      "createdAt": "2026-12-27T08:53:46.272Z",
+      "updatedAt": "2026-12-27T08:53:46.272Z"
     },
     {
-      "publicKey": "GCFVHFQ2QVW26T6N3O73OWIGFHTXIXQFJKPGIB5FLHHREUOKC7SHP6AY",
+      "publicKey": "GC4H2ZOEPZM7XIMO3V7JTLGSOVXMFQHZINARFPS5TRY5CUQOBLDMYQTM",
       "handle": "alice_pay",
       "displayName": "Alice Studio",
       "role": "Client",
-      "createdAt": "2026-12-27T08:41:01.510Z",
-      "updatedAt": "2026-12-27T08:41:01.510Z"
+      "createdAt": "2026-12-27T08:53:46.243Z",
+      "updatedAt": "2026-12-27T08:53:46.243Z"
     }
   ]
 }

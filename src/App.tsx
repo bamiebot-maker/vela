@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeftRight,
+  Building2,
   Check,
   CheckCircle2,
   Copy,
@@ -90,11 +91,12 @@ import {
 } from './lib/stellar';
 
 type ViewMode = 'landing' | 'app' | 'pitch';
-type TabId = 'dashboard' | 'instant' | 'deals' | 'create' | 'ledger' | 'profile';
+type TabId = 'dashboard' | 'instant' | 'cashout' | 'deals' | 'create' | 'ledger' | 'profile';
 
 const TAB_PATHS: Record<TabId, string> = {
   dashboard: '/app',
   instant: '/app/instant',
+  cashout: '/app/cashout',
   deals: '/app/deals',
   create: '/app/create',
   ledger: '/app/ledger',
@@ -122,6 +124,7 @@ function readInitialRoute(): { view: ViewMode; tab: TabId } {
   const standalone = isStandaloneApp();
   if (p === '/pitch-demo' && !standalone) return { view: 'pitch', tab: 'dashboard' };
   if (p === '/app/instant') return { view: 'app', tab: 'instant' };
+  if (p === '/app/cashout') return { view: 'app', tab: 'cashout' };
   if (p === '/app/deals') return { view: 'app', tab: 'deals' };
   if (p === '/app/create') return { view: 'app', tab: 'create' };
   if (p === '/app/ledger') return { view: 'app', tab: 'ledger' };
@@ -225,7 +228,7 @@ export default function App() {
   const [fxTarget, setFxTarget] = useState<'USD' | 'EUR' | 'GBP' | 'NGN' | 'KES'>('EUR');
 
   // Instant Split state (zero prefilled values — 1-click direct wallet-to-wallet settlement)
-  const [instantMode, setInstantMode] = useState<'split' | 'sheet' | 'ramp'>('split');
+  const [instantMode, setInstantMode] = useState<'split' | 'sheet'>('split');
   const [instantAmountXlm, setInstantAmountXlm] = useState('');
   const [instantMemo, setInstantMemo] = useState('');
   const [instantRecipients, setInstantRecipients] = useState<
@@ -823,6 +826,7 @@ export default function App() {
   const navItems: Array<{ id: TabId; label: string; short: string; icon: typeof Home }> = [
     { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: Home },
     { id: 'instant', label: 'Instant Split', short: 'Send', icon: Send },
+    { id: 'cashout', label: 'Cash Out / Bank', short: 'Bank', icon: Building2 },
     { id: 'deals', label: 'Escrow Deals', short: 'Escrow', icon: Lock },
     { id: 'create', label: 'Create Escrow', short: 'Create', icon: Plus },
     { id: 'ledger', label: 'Activity Ledger', short: 'Ledger', icon: ListChecks },
@@ -1223,28 +1227,9 @@ export default function App() {
                     >
                       Google Sheets / CSV Bulk (Up to 50)
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setInstantMode('ramp')}
-                      className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
-                        instantMode === 'ramp'
-                          ? 'bg-[#6052D8] text-white shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Cash Out / Deposit (NGN · SEP-24)
-                    </button>
                   </div>
 
-                  {instantMode === 'ramp' ? (
-                    <FiatRampPanel
-                      session={session}
-                      xlmUsdRate={xlmUsdRate}
-                      usdcBalance={usdcBalance}
-                      fxRates={fxRates}
-                      onToast={showToast}
-                    />
-                  ) : instantMode === 'sheet' ? (
+                  {instantMode === 'sheet' ? (
                     <SheetPayrollPanel
                       session={session}
                       xlmUsdRate={xlmUsdRate}
@@ -1813,6 +1798,17 @@ export default function App() {
                     </div>
                   </div>
                 </>
+              )}
+
+              {/* ==================== CASH OUT / BANK RAMP (/app/cashout) ==================== */}
+              {tab === 'cashout' && (
+                <FiatRampPanel
+                  session={session}
+                  xlmUsdRate={xlmUsdRate}
+                  usdcBalance={usdcBalance}
+                  fxRates={fxRates}
+                  onToast={showToast}
+                />
               )}
 
               {/* ==================== DEALS & ESCROW ROOM ==================== */}
