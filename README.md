@@ -38,11 +38,14 @@
    - Live **XLM / Circle Testnet USDC** switcher with **1-Click USDC Trustline Setup** (`changeTrust` on Stellar Testnet).
 3. **Shareable Client Funding Links & QR Codes (`/app/deals?deal=<id>`)**
    - Every escrow deal generates a direct deep-link + scannable QR code so clients open that exact deal, connect their wallet, and fund or release milestones on-chain.
-4. **Multi-Wallet Kit & Hardware WebAuthn Passkey Vault**
+4. **Dedicated Local Bank Cash Out & On-Ramp (`/app/cashout`)**
+   - Full **Stellar SEP-1 / SEP-10 / SEP-24** non-custodial fiat off-ramp & on-ramp (`testanchor.stellar.org` on Testnet, configurable via `VITE_SEP24_ANCHOR_DOMAIN` for Mainnet).
+   - Live **Paystack Nigerian Bank Directory** with **automatic 10-digit NUBAN account-holder name verification** before payout.
+5. **Multi-Wallet Kit & Hardware WebAuthn Passkey Vault**
    - Supports **Freighter, Lobstr, xBull, Albedo, Hana, WalletConnect**, and Testnet keypair import + Friendbot funding (`10,000 Testnet XLM`).
    - Hardware-backed **WebAuthn Passkey** lock (Face ID / Touch ID / device PIN) protects the app vault with zero mocks.
-5. **Installable Mobile App (PWA + Capacitor Android) & Receipts**
-   - Standalone mobile PWA with install button, responsive bottom nav, 4-step interactive **Guided Tour (`? Guide`)**, and downloadable **PNG / PDF On-Chain Receipts** with clickable Stellar Expert links.
+6. **Installable Mobile App (PWA + Capacitor Android) & Receipts**
+   - Standalone mobile PWA with install button, responsive bottom nav, 4-step interactive **Guided Tour (`? Guide`)**, and downloadable **PNG / PDF On-Chain Receipts** linked directly to **Steexp** (0s lag) and **Stellar Expert**.
 
 ---
 
